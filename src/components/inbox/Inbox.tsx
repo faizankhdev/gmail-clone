@@ -363,13 +363,13 @@ export default function Inbox({
       const now = Date.now();
       setEmailList((prev) => {
         let changed = false;
-        const next = prev.map((email) => {
+        const next: ExtendedEmail[] = prev.map((email) => {
           if (email.folder === "snoozed" && email.snoozedUntil) {
             const wakeTime = new Date(email.snoozedUntil).getTime();
             if (!Number.isNaN(wakeTime) && wakeTime <= now) {
               changed = true;
               const { snoozedUntil: _removed, ...rest } = email;
-              return { ...rest, folder: "inbox" };
+              return { ...rest, folder: "inbox" as const };
             }
           }
           return email;
