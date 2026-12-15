@@ -2,11 +2,22 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { User } from "firebase/auth";
 import {
   Search,
   CircleHelp,
   X,
+  LogOut,
+  UserRound,
+  Check,
+  Settings2,
+  ChevronRight,
+  FileText,
+  FileSpreadsheet,
+  Image as ImageIcon,
+  Video,
+  ExternalLink,
 } from "lucide-react";
 
 import {
@@ -20,14 +31,209 @@ import {
 
 interface HeaderProps {
   onMenuToggle: () => void;
+  onSearchChange: (value: string) => void;
+  user: User;
+  onLogout: () => void;
 }
 
 const gmailFont =
   '"Google Sans", Roboto, RobotoDraft, Helvetica, Arial, sans-serif';
 
-export default function Header({ onMenuToggle }: HeaderProps) {
+type Density = "Default" | "Comfortable" | "Compact";
+type Theme = "Light" | "Dark" | "System";
+type InboxType = "Default" | "Important first" | "Unread first" | "Starred first" | "Priority Inbox";
+type ReadingPane = "No split" | "Right of inbox" | "Below inbox";
+
+export default function Header({
+  onMenuToggle,
+  onSearchChange,
+  user,
+  onLogout,
+}: HeaderProps) {
   const [search, setSearch] = useState("");
   const [showMobileSearch, setShowMobileSearch] = useState(false);
+  const [showAccountMenu, setShowAccountMenu] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  const [showGemini, setShowGemini] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
+
+  const [density, setDensity] = useState<Density>("Default");
+  const [theme, setTheme] = useState<Theme>("Light");
+  const [inboxType, setInboxType] = useState<InboxType>("Default");
+  const [readingPane, setReadingPane] =
+    useState<ReadingPane>("No split");
+  const [conversationView, setConversationView] = useState(true);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("gmail-clone-settings");
+
+      if (saved) {
+        const settings = JSON.parse(saved);
+
+        setDensity(settings.density ?? "Default");
+        setTheme(settings.theme ?? "Light");
+        setInboxType(settings.inboxType ?? "Default");
+        setReadingPane(settings.readingPane ?? "No split");
+        setConversationView(settings.conversationView ?? true);
+      }
+    } catch {
+      console.error("Unable to load Gmail settings");
+    }
+  }, []);
+
+  useEffect(() => {
+    const settings = {
+      density,
+      theme,
+      inboxType,
+      readingPane,
+      conversationView,
+    };
+
+    localStorage.setItem(
+      "gmail-clone-settings",
+      JSON.stringify(settings)
+    );
+  }, [
+    density,
+    theme,
+    inboxType,
+    readingPane,
+    conversationView,
+  ]);
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [user.photoURL]);
+
+  useEffect(() => {
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowSettings(false);
+        setShowAccountMenu(false);
+        setShowHelp(false);
+        setShowGemini(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleEscape);
+
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, []);
+
+  const googleProvider = user.providerData.find(
+    (provider) => provider.providerId === "google.com"
+  );
+
+  const profileImage =
+    user.photoURL || googleProvider?.photoURL || null;
+
+  const accountName =
+    user.displayName ||
+    googleProvider?.displayName ||
+    user.email?.split("@")[0] ||
+    "User";
+
+  const initial = accountName.charAt(0).toUpperCase();
+
+  const handleSearchChange = (value: string) => {
+    setSearch(value);
+    onSearchChange(value);
+  };
+
+  const clearSearch = () => {
+    setSearch("");
+    onSearchChange("");
+  };
+
+  const openSettings = () => {
+    setShowAccountMenu(false);
+    setShowHelp(false);
+    setShowGemini(false);
+    setShowSettings(true);
+  };
+
+  const openHelp = () => {
+    setShowSettings(false);
+    setShowAccountMenu(false);
+    setShowGemini(false);
+    setShowHelp((prev) => !prev);
+  };
+
+  const openGemini = () => {
+    setShowSettings(false);
+    setShowAccountMenu(false);
+    setShowHelp(false);
+    setShowGemini((prev) => !prev);
+  };
+
+  const ProfileAvatar = ({ size }: { size: string }) => {
+    return (
+      <div
+        className={`flex ${size} shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#0b78c5] font-medium text-white`}
+      >
+        {profileImage && !imageFailed ? (
+          <img
+            src={profileImage}
+            alt="Google profile"
+            referrerPolicy="no-referrer"
+            onError={() => setImageFailed(true)}
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          initial
+        )}
+      </div>
+    );
+  };
+
+  const SettingRadio = ({
+    selected,
+    onClick,
+    children,
+  }: {
+    selected: boolean;
+    onClick: () => void;
+    children: React.ReactNode;
+  }) => (
+    <button
+      onClick={onClick}
+      className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left hover:bg-[#e8eaed]"
+    >
+      <span
+        className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border ${
+          selected
+            ? "border-[#0b57d0]"
+            : "border-[#747775]"
+        }`}
+      >
+        {selected && (
+          <span className="h-2.5 w-2.5 rounded-full bg-[#0b57d0]" />
+        )}
+      </span>
+
+      <span className="text-[13px] text-[#3c4043]">
+        {children}
+      </span>
+    </button>
+  );
+
+  const SettingSection = ({
+    title,
+    children,
+  }: {
+    title: string;
+    children: React.ReactNode;
+  }) => (
+    <section className="border-b border-[#dadce0] py-5">
+      <h3 className="mb-3 text-[14px] font-medium text-[#202124]">
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
 
   return (
     <header
@@ -35,7 +241,6 @@ export default function Header({ onMenuToggle }: HeaderProps) {
       className="sticky top-0 z-50 w-full bg-[#f8fafd]"
     >
       <div className="flex h-[64px] w-full items-center px-1 sm:px-4">
-        {/* Left Section */}
         <div className="flex w-auto shrink-0 items-center gap-4 sm:w-[240px] sm:gap-1">
           <button
             onClick={onMenuToggle}
@@ -57,7 +262,6 @@ export default function Header({ onMenuToggle }: HeaderProps) {
           </button>
         </div>
 
-        {/* Desktop Search */}
         <div className="hidden max-w-[710px] flex-1 md:block">
           <div className="flex h-[48px] items-center rounded-full bg-[#e2eaed] px-3 transition focus-within:bg-white focus-within:shadow-md">
             {SearchIcon}
@@ -65,7 +269,7 @@ export default function Header({ onMenuToggle }: HeaderProps) {
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => handleSearchChange(e.target.value)}
               placeholder="Search mail"
               style={{ fontFamily: gmailFont }}
               className="ml-5 w-full bg-transparent text-[16px] text-[#202124] outline-none placeholder:text-[#5f6368]"
@@ -73,7 +277,7 @@ export default function Header({ onMenuToggle }: HeaderProps) {
 
             {search && (
               <button
-                onClick={() => setSearch("")}
+                onClick={clearSearch}
                 className="mr-2 cursor-pointer rounded-full p-1 text-gray-600 hover:bg-gray-200"
                 aria-label="Clear search"
               >
@@ -90,7 +294,6 @@ export default function Header({ onMenuToggle }: HeaderProps) {
           </div>
         </div>
 
-        {/* Mobile Search */}
         <button
           onClick={() => setShowMobileSearch(!showMobileSearch)}
           className="ml-auto flex h-10 w-10 items-center justify-center rounded-full text-[#444746] hover:bg-[#f1f3f4] md:hidden"
@@ -99,33 +302,44 @@ export default function Header({ onMenuToggle }: HeaderProps) {
           <Search size={21} />
         </button>
 
-        {/* Right Section */}
         <div className="ml-7 flex shrink-0 items-center gap-1 sm:gap-2">
-          {/* Help */}
           <button
-            className="hidden h-10 w-10 cursor-pointer items-center justify-center rounded-full text-black hover:bg-[#f1f3f4] sm:flex"
+            onClick={openHelp}
+            className={`hidden h-10 w-10 cursor-pointer items-center justify-center rounded-full transition-colors sm:flex ${showHelp ? "bg-[#e8eaed] text-[#0b57d0]" : "text-black hover:bg-[#f1f3f4]"}`}
             aria-label="Help"
+            title="Help"
           >
             <CircleHelp size={22} strokeWidth={1.8} />
           </button>
 
-          {/* Settings */}
           <button
-            className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-gray-700 hover:bg-[#f1f3f4]"
+            onClick={openSettings}
+            className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-full transition-colors ${
+              showSettings
+                ? "bg-[#e8eaed]"
+                : "text-gray-700 hover:bg-[#f1f3f4]"
+            }`}
             aria-label="Settings"
+            title="Settings"
           >
             {SettingIcon}
           </button>
 
-          {/* Gemini */}
-          <button
-            className="hidden h-10 w-10 cursor-pointer items-center justify-center rounded-full hover:bg-[#f1f3f4] sm:flex"
-            aria-label="Gemini"
-          >
-            {GeminiIcon}
-          </button>
+          <div className="group relative hidden sm:block">
+            <button
+              onClick={openGemini}
+              className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-full transition-colors ${showGemini ? "bg-[#e8eaed]" : "hover:bg-[#f1f3f4]"}`}
+              aria-label="Ask Gemini"
+              aria-expanded={showGemini}
+              title="Ask Gemini"
+            >
+              {GeminiIcon}
+            </button>
+            <span className="pointer-events-none absolute right-0 top-[48px] z-[90] whitespace-nowrap rounded bg-[#3c4043] px-2.5 py-1.5 text-[11px] text-white opacity-0 shadow-md transition-opacity group-hover:opacity-100">
+              Ask Gemini
+            </span>
+          </div>
 
-          {/* Upgrade */}
           <button
             style={{ fontFamily: gmailFont, fontSize: "14px" }}
             className="hidden h-[40px] cursor-pointer rounded-full bg-[#dce8ff] px-6 font-medium text-[#202124] transition hover:bg-[#c9dcff] sm:block"
@@ -133,7 +347,6 @@ export default function Header({ onMenuToggle }: HeaderProps) {
             Upgrade
           </button>
 
-          {/* Google Apps */}
           <button
             className="hidden h-10 w-10 cursor-pointer items-center justify-center rounded-full text-[#444746] hover:bg-[#f1f3f4] sm:flex"
             aria-label="Google Apps"
@@ -141,17 +354,70 @@ export default function Header({ onMenuToggle }: HeaderProps) {
             {DottedIcon}
           </button>
 
-          {/* Profile */}
-          <button
-            className="ml-1 flex h-[34px] w-[34px] items-center justify-center rounded-full bg-[#0b78c5] text-[16px] font-medium text-white hover:ring-4 hover:ring-[#e8f0fe]"
-            aria-label="Google Account"
-          >
-            F
-          </button>
+          <div className="relative ml-1">
+            <button
+              onClick={() => {
+                setShowSettings(false);
+                setShowHelp(false);
+                setShowGemini(false);
+                setShowAccountMenu((prev) => !prev);
+              }}
+              className="flex h-[36px] w-[36px] cursor-pointer items-center justify-center rounded-full hover:ring-4 hover:ring-[#e8f0fe]"
+              aria-label="Google Account"
+              title={user.email ?? "Account"}
+            >
+              <ProfileAvatar size="h-[36px] w-[36px] text-[16px]" />
+            </button>
+
+            {showAccountMenu && (
+              <div className="absolute right-0 top-12 z-[100] w-[310px] rounded-[20px] border border-[#dadce0] bg-[#f8fafd] p-4 shadow-xl">
+                <div className="flex flex-col items-center border-b border-[#dadce0] pb-4">
+                  <div className="mb-3">
+                    <ProfileAvatar size="h-14 w-14 text-xl" />
+                  </div>
+
+                  <p className="text-[15px] font-medium text-[#202124]">
+                    {accountName}
+                  </p>
+
+                  <p className="mt-1 text-[13px] text-[#5f6368]">
+                    {user.email}
+                  </p>
+
+                  <p className="mt-2 text-[11px] text-[#5f6368]">
+                    Gmail Clone account
+                  </p>
+                </div>
+
+                <div className="space-y-1 pt-3">
+                  <a
+                    href="https://myaccount.google.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setShowAccountMenu(false)}
+                    className="flex items-center gap-3 rounded-lg px-3 py-3 text-[13px] text-[#3c4043] hover:bg-[#e8eaed]"
+                  >
+                    <UserRound size={17} />
+                    <span>Manage your Google Account</span>
+                  </a>
+
+                  <button
+                    onClick={() => {
+                      setShowAccountMenu(false);
+                      onLogout();
+                    }}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-[13px] text-[#3c4043] hover:bg-[#e8eaed]"
+                  >
+                    <LogOut size={17} />
+                    Sign out
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Mobile Search Input */}
       {showMobileSearch && (
         <div className="border-t border-gray-100 px-4 py-2 md:hidden">
           <div className="flex h-[46px] items-center gap-3 rounded-full bg-[#f1f3f4] px-4">
@@ -160,7 +426,7 @@ export default function Header({ onMenuToggle }: HeaderProps) {
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => handleSearchChange(e.target.value)}
               placeholder="Search mail"
               autoFocus
               style={{ fontFamily: gmailFont }}
@@ -169,7 +435,7 @@ export default function Header({ onMenuToggle }: HeaderProps) {
 
             <button
               onClick={() => {
-                setSearch("");
+                clearSearch();
                 setShowMobileSearch(false);
               }}
               aria-label="Close search"
@@ -178,6 +444,269 @@ export default function Header({ onMenuToggle }: HeaderProps) {
             </button>
           </div>
         </div>
+      )}
+
+      {showHelp && (
+        <>
+          <button onClick={() => setShowHelp(false)} className="fixed inset-0 z-[60] cursor-default bg-black/10" aria-label="Close help overlay" />
+          <aside className="fixed right-0 top-0 z-[70] flex h-dvh w-full max-w-[400px] flex-col border-l border-[#dadce0] bg-[#f8fafd] shadow-2xl">
+            <div className="flex h-[64px] shrink-0 items-center justify-between border-b border-[#dadce0] px-5">
+              <div className="flex items-center gap-3"><CircleHelp size={21} className="text-[#5f6368]" /><h2 className="text-[16px] font-medium text-[#202124]">Help</h2></div>
+              <button onClick={() => setShowHelp(false)} className="flex h-10 w-10 items-center justify-center rounded-full text-[#5f6368] hover:bg-[#e8eaed]}" aria-label="Close help"><X size={21} /></button>
+            </div>
+            <div className="flex-1 overflow-y-auto px-5 py-5">
+              <h3 className="mb-1 text-[18px] font-medium text-[#202124]">How can we help you?</h3>
+              <p className="mb-5 text-[13px] text-[#5f6368]">Search Gmail help articles and topics.</p>
+              <div className="space-y-2">
+                {[
+                  ["Send or unsend Gmail messages", "https://support.google.com/mail/answer/2819488"],
+                  ["Organize your inbox", "https://support.google.com/mail/answer/6579"],
+                  ["Search in Gmail", "https://support.google.com/mail/answer/7190"],
+                  ["Gmail keyboard shortcuts", "https://support.google.com/mail/answer/6594"],
+                  ["Gmail Help Center", "https://support.google.com/mail/"],
+                ].map(([label, url]) => (
+                  <a key={label} href={url} target="_blank" rel="noopener noreferrer" className="flex items-center justify-between rounded-xl px-3 py-4 text-[13px] text-[#3c4043] hover:bg-[#e8eaed]">
+                    {label}<ExternalLink size={15} className="text-[#80868b]" />
+                  </a>
+                ))}
+              </div>
+            </div>
+          </aside>
+        </>
+      )}
+
+      {showGemini && (
+        <>
+          <button onClick={() => setShowGemini(false)} className="fixed inset-0 z-[60] cursor-default bg-black/10" aria-label="Close Gemini overlay" />
+          <aside style={{ fontFamily: gmailFont }} className="fixed right-0 top-0 z-[70] flex h-dvh w-full max-w-[420px] flex-col border-l border-[#dadce0] bg-[#f8fafd] shadow-2xl">
+            <div className="flex h-[64px] shrink-0 items-center justify-between border-b border-[#dadce0] px-5">
+              <div className="flex items-center gap-3"><span className="text-[#202124]">✦</span><h2 className="text-[16px] font-medium text-[#202124]">Gemini</h2></div>
+              <button onClick={() => setShowGemini(false)} className="flex h-10 w-10 items-center justify-center rounded-full text-[#5f6368] hover:bg-[#e8eaed]" aria-label="Close Gemini"><X size={21} /></button>
+            </div>
+            <div className="flex-1 overflow-y-auto px-5 pb-5">
+              <div className="flex h-[250px] items-center justify-center">
+                <svg viewBox="0 0 320 230" className="h-[220px] w-full max-w-[320px]" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Gemini productivity illustration" role="img">
+                  <path d="M128 40C142 18 174 18 188 40L250 143C260 160 249 181 229 184L88 205C66 208 51 184 63 165L128 40Z" fill="#E8F0FE" stroke="#5F6368" strokeWidth="2" />
+                  <path d="M106 83L170 69C179 67 186 73 188 81L195 111C197 120 191 127 182 129L119 143C110 145 103 139 101 130L94 101C92 92 98 85 106 83Z" fill="white" stroke="#5F6368" strokeWidth="2" />
+                  <path d="M113 99L164 88M118 116L174 104" stroke="#8AB4F8" strokeWidth="9" strokeLinecap="round" />
+                  <rect x="172" y="91" width="105" height="66" rx="12" fill="white" stroke="#5F6368" strokeWidth="2" />
+                  <path d="M194 111L204 121L222 101" stroke="#5F6368" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M236 107L251 122M251 107L236 122" stroke="#5F6368" strokeWidth="2.5" strokeLinecap="round" />
+                  <rect x="187" y="133" width="28" height="13" rx="6.5" fill="#D2E3FC" stroke="#5F6368" strokeWidth="1.5" />
+                  <rect x="224" y="133" width="38" height="13" rx="6.5" fill="#E8EAED" stroke="#5F6368" strokeWidth="1.5" />
+                  <path d="M70 23C73 10 89 8 96 18C105 30 96 45 83 46C69 47 63 36 70 23Z" fill="#AECBFA" stroke="#5F6368" strokeWidth="1.5" />
+                  <path d="M260 25C266 12 284 13 289 26C295 40 282 52 269 47C258 43 255 35 260 25Z" fill="#C6B7F5" stroke="#5F6368" strokeWidth="1.5" />
+                  <path d="M39 158C45 146 60 147 65 159C70 171 59 181 48 177C38 174 34 166 39 158Z" fill="#C6B7F5" stroke="#5F6368" strokeWidth="1.5" />
+                  <path d="M271 187L282 176L293 187L282 198L271 187Z" fill="#AECBFA" stroke="#5F6368" strokeWidth="1.5" />
+                  <path d="M145 157L151 145L157 157L169 163L157 169L151 181L145 169L133 163L145 157Z" fill="#AECBFA" stroke="#5F6368" strokeWidth="1.2" />
+                </svg>
+              </div>
+              <h3 className="text-[23px] font-normal leading-[1.2] tracking-[-0.6px] text-[#202124]">Generate your next big idea with Gemini in Gmail, Docs, and more</h3>
+              <p className="mt-5 text-[14px] leading-[1.45] text-[#5f6368]">Power up your productivity with AI features directly in the apps you use every day.</p>
+              <div className="mt-5 space-y-4 pb-5">
+                <div className="flex items-center gap-3 text-[14px] text-[#3c4043]"><FileText size={17} className="text-[#a56ac5]" />Create drafts in Docs</div>
+                <div className="flex items-center gap-3 text-[14px] text-[#3c4043]"><FileSpreadsheet size={17} className="text-[#a56ac5]" />Plan projects quickly in Sheets</div>
+                <div className="flex items-center gap-3 text-[14px] text-[#3c4043]"><ImageIcon size={17} className="text-[#a56ac5]" />Generate original images in Slides</div>
+                <div className="flex items-center gap-3 text-[14px] text-[#3c4043]"><Video size={17} className="text-[#a56ac5]" />Start enhanced meetings in Meet</div>
+              </div>
+              <p className="pb-5 text-[14px] leading-[1.45] text-[#5f6368]">Plus, get higher access to Gemini along with more cloud storage</p>
+            </div>
+            <div className="shrink-0 border-t border-[#dadce0] bg-[#f8fafd] px-5 pb-5 pt-5">
+              <a href="https://gemini.google.com/app" target="_blank" rel="noopener noreferrer" className="flex h-[48px] w-full items-center justify-center rounded-full bg-[#0b57d0] text-[14px] font-medium text-white transition hover:bg-[#0842a0]">Try it out</a>
+              <p className="mt-4 text-center text-[12px] text-[#5f6368]">Already signed up? <a href="https://gemini.google.com/app" target="_blank" rel="noopener noreferrer" className="text-[#0b57d0] underline">Refresh this page</a></p>
+            </div>
+          </aside>
+        </>
+      )}
+
+      {showSettings && (
+        <>
+          <button
+            onClick={() => setShowSettings(false)}
+            className="fixed inset-0 z-[60] cursor-default bg-black/10"
+            aria-label="Close settings overlay"
+          />
+
+          <aside
+            style={{ fontFamily: gmailFont }}
+            className="fixed right-0 top-0 z-[70] flex h-dvh w-full max-w-[420px] flex-col border-l border-[#dadce0] bg-[#f8fafd] shadow-2xl"
+          >
+            <div className="flex h-[64px] shrink-0 items-center justify-between border-b border-[#dadce0] px-5">
+              <h2 className="text-[16px] font-medium text-[#202124]">
+                Quick settings
+              </h2>
+
+              <button
+                onClick={() => setShowSettings(false)}
+                className="flex h-10 w-10 items-center justify-center rounded-full text-[#5f6368] hover:bg-[#e8eaed]"
+                aria-label="Close settings"
+              >
+                <X size={21} />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-5">
+              <button
+                onClick={() => {
+                  setShowSettings(false);
+                  window.dispatchEvent(
+                    new CustomEvent("gmail-open-all-settings")
+                  );
+                }}
+                className="mb-3 mt-5 flex h-[44px] w-full items-center justify-center rounded-full border border-[#747775] text-[14px] font-medium text-[#0b57d0] transition hover:bg-[#e8f0fe]"
+              >
+                See all settings
+              </button>
+
+              <SettingSection title="Density">
+                <div className="grid grid-cols-3 gap-2">
+                  {(["Default", "Comfortable", "Compact"] as Density[]).map(
+                    (item) => (
+                      <button
+                        key={item}
+                        onClick={() => setDensity(item)}
+                        className={`flex flex-col items-center gap-2 rounded-lg border-2 p-2 ${
+                          density === item
+                            ? "border-[#0b57d0] bg-[#e8f0fe]"
+                            : "border-[#dadce0] hover:bg-[#eef2f5]"
+                        }`}
+                      >
+                        <div className="flex h-9 w-full flex-col justify-center gap-1 rounded border border-[#9aa0a6] bg-white px-2">
+                          <div className="h-1 rounded bg-[#a1a7ad]" />
+                          <div className="h-1 rounded bg-[#a1a7ad]" />
+                          <div className="h-1 rounded bg-[#a1a7ad]" />
+                        </div>
+
+                        <span className="text-[11px] text-[#3c4043]">
+                          {item}
+                        </span>
+
+                        {density === item && (
+                          <Check size={15} className="text-[#0b57d0]" />
+                        )}
+                      </button>
+                    )
+                  )}
+                </div>
+              </SettingSection>
+
+              <SettingSection title="Theme">
+                <div className="grid grid-cols-3 gap-2">
+                  {(["Light", "Dark", "System"] as Theme[]).map(
+                    (item) => (
+                      <button
+                        key={item}
+                        onClick={() => setTheme(item)}
+                        className={`rounded-lg border-2 p-2 text-[12px] ${
+                          theme === item
+                            ? "border-[#0b57d0] bg-[#e8f0fe]"
+                            : "border-[#dadce0] hover:bg-[#eef2f5]"
+                        }`}
+                      >
+                        <div
+                          className={`mb-2 h-9 rounded border ${
+                            item === "Dark"
+                              ? "border-gray-600 bg-[#303134]"
+                              : "border-gray-300 bg-white"
+                          }`}
+                        />
+                        {item}
+                      </button>
+                    )
+                  )}
+                </div>
+              </SettingSection>
+
+              <SettingSection title="Inbox type">
+                {(
+                  [
+                    "Default",
+                    "Important first",
+                    "Unread first",
+                    "Starred first",
+                    "Priority Inbox",
+                  ] as InboxType[]
+                ).map((item) => (
+                  <SettingRadio
+                    key={item}
+                    selected={inboxType === item}
+                    onClick={() => setInboxType(item)}
+                  >
+                    {item}
+                  </SettingRadio>
+                ))}
+              </SettingSection>
+
+              <SettingSection title="Reading pane">
+                {(
+                  [
+                    "No split",
+                    "Right of inbox",
+                    "Below inbox",
+                  ] as ReadingPane[]
+                ).map((item) => (
+                  <SettingRadio
+                    key={item}
+                    selected={readingPane === item}
+                    onClick={() => setReadingPane(item)}
+                  >
+                    {item}
+                  </SettingRadio>
+                ))}
+              </SettingSection>
+
+              <SettingSection title="Email threading">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[13px] text-[#202124]">
+                      Conversation view
+                    </p>
+                    <p className="mt-1 text-[11px] text-[#5f6368]">
+                      Group emails with the same subject together.
+                    </p>
+                  </div>
+
+                  <button
+                    onClick={() =>
+                      setConversationView((prev) => !prev)
+                    }
+                    role="switch"
+                    aria-checked={conversationView}
+                    className={`relative h-6 w-11 shrink-0 rounded-full transition ${
+                      conversationView
+                        ? "bg-[#0b57d0]"
+                        : "bg-[#747775]"
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-[3px] flex h-[18px] w-[18px] items-center justify-center rounded-full bg-white shadow transition-all ${
+                        conversationView
+                          ? "left-[22px]"
+                          : "left-[3px]"
+                      }`}
+                    />
+                  </button>
+                </div>
+              </SettingSection>
+
+              <div className="py-5">
+                <button
+                  onClick={() => {
+                    setDensity("Default");
+                    setTheme("Light");
+                    setInboxType("Default");
+                    setReadingPane("No split");
+                    setConversationView(true);
+                  }}
+                  className="flex items-center gap-2 rounded-full px-4 py-2 text-[13px] font-medium text-[#0b57d0] hover:bg-[#e8f0fe]"
+                >
+                  <Settings2 size={16} />
+                  Reset settings
+                </button>
+              </div>
+            </div>
+          </aside>
+        </>
       )}
     </header>
   );
