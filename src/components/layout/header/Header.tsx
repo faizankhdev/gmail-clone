@@ -3,6 +3,7 @@
 
 import Image from "next/image";
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import type { User } from "firebase/auth";
 
 import {
@@ -53,6 +54,16 @@ type InboxType =
 
 type ReadingPane = "No split" | "Right of inbox" | "Below inbox";
 
+interface GmailSettings {
+  density?: Density;
+  theme?: Theme;
+  inboxType?: InboxType;
+  readingPane?: ReadingPane;
+  conversationView?: boolean;
+}
+
+const SETTINGS_KEY = "gmail-clone-settings";
+
 const apps = [
   ["Gmail", "https://mail.google.com/", "M"],
   ["Drive", "https://drive.google.com/", "△"],
@@ -78,12 +89,14 @@ export default function Header({
 
   const [search, setSearch] = useState("");
   const [showMobileSearch, setShowMobileSearch] = useState(false);
+
   const [showAccountMenu, setShowAccountMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showAdvancedSearch, setShowAdvancedSearch] = useState(false);
   const [showGemini, setShowGemini] = useState(false);
   const [showApps, setShowApps] = useState(false);
+
   const [imageFailed, setImageFailed] = useState(false);
 
   const [connectingGmail, setConnectingGmail] = useState(false);
@@ -103,12 +116,16 @@ export default function Header({
     useState<ReadingPane>("No split");
   const [conversationView, setConversationView] = useState(true);
 
+  // Prevent default settings from overwriting saved settings on first render.
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+
+  // Load settings.
   useEffect(() => {
     try {
-      const saved = localStorage.getItem("gmail-clone-settings");
+      const saved = localStorage.getItem(SETTINGS_KEY);
 
       if (saved) {
-        const settings = JSON.parse(saved);
+        const settings = JSON.parse(saved) as GmailSettings;
 
         setDensity(settings.density ?? "Default");
         setTheme(settings.theme ?? "Light");
@@ -116,44 +133,64 @@ export default function Header({
         setReadingPane(settings.readingPane ?? "No split");
         setConversationView(settings.conversationView ?? true);
       }
-    } catch {
-      console.error("Unable to load Gmail settings");
+    } catch (error) {
+      console.error("Unable to load Gmail settings:", error);
+    } finally {
+      setSettingsLoaded(true);
     }
   }, []);
 
+  // Save settings only after the saved settings have been loaded.
   useEffect(() => {
-    localStorage.setItem(
-      "gmail-clone-settings",
-      JSON.stringify({
-        density,
-        theme,
-        inboxType,
-        readingPane,
-        conversationView,
-      })
-    );
-  }, [density, theme, inboxType, readingPane, conversationView]);
+    if (!settingsLoaded) return;
 
+    try {
+      localStorage.setItem(
+        SETTINGS_KEY,
+        JSON.stringify({
+          density,
+          theme,
+          inboxType,
+          readingPane,
+          conversationView,
+        })
+      );
+    } catch (error) {
+      console.error("Unable to save Gmail settings:", error);
+    }
+  }, [
+    settingsLoaded,
+    density,
+    theme,
+    inboxType,
+    readingPane,
+    conversationView,
+  ]);
+
+  // Reset avatar fallback when profile image changes.
   useEffect(() => {
     setImageFailed(false);
   }, [user.photoURL]);
 
+  // Close all popups with Escape.
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setShowSettings(false);
-        setShowAccountMenu(false);
-        setShowHelp(false);
-        setShowAdvancedSearch(false);
-        setShowGemini(false);
-        setShowApps(false);
-        setShowMobileSearch(false);
-      }
+      if (event.key !== "Escape") return;
+
+      setShowSettings(false);
+      setShowAccountMenu(false);
+      setShowHelp(false);
+      setShowAdvancedSearch(false);
+      setShowGemini(false);
+      setShowApps(false);
+      setShowMobileSearch(false);
     };
 
     window.addEventListener("keydown", handleEscape);
 
-    return () => window.removeEventListener("keydown", handleEscape);
+    return () => {
+      window.removeEventListener("keydown", handleEscape);
+    };
   }, []);
 
   const googleProvider = user.providerData.find(
@@ -224,7 +261,9 @@ export default function Header({
       const code = (error as { code?: string }).code;
 
       if (code === "auth/popup-blocked") {
-        setGmailError("Popup blocked. Please allow popups for this site.");
+        setGmailError(
+          "Popup blocked. Please allow popups for this site."
+        );
       } else if (code === "auth/popup-closed-by-user") {
         setGmailError("Google connection was cancelled.");
       } else if (code === "auth/credential-already-in-use") {
@@ -251,16 +290,19 @@ export default function Header({
 
   const handleAdvancedSearch = () => {
     const parts = [
-      advancedFrom && `from:${advancedFrom}`,
-      advancedTo && `to:${advancedTo}`,
-      advancedSubject && `subject:${advancedSubject}`,
-      advancedWords,
+      advancedFrom && `from:${advancedFrom.trim()}`,
+      advancedTo && `to:${advancedTo.trim()}`,
+      advancedSubject && `subject:${advancedSubject.trim()}`,
+      advancedWords.trim(),
       advancedDate && `newer_than:${advancedDate}`,
-      advancedSize && `larger:${advancedSize}M`,
+      advancedSize &&
+        Number(advancedSize) > 0 &&
+        `larger:${advancedSize}M`,
     ].filter(Boolean);
 
     handleSearchChange(parts.join(" "));
     setShowAdvancedSearch(false);
+    setShowMobileSearch(false);
   };
 
   const ProfileAvatar = ({ size }: { size: string }) => (
@@ -288,7 +330,7 @@ export default function Header({
   }: {
     selected: boolean;
     onClick: () => void;
-    children: React.ReactNode;
+    children: ReactNode;
   }) => (
     <button
       type="button"
@@ -316,7 +358,7 @@ export default function Header({
     children,
   }: {
     title: string;
-    children: React.ReactNode;
+    children: ReactNode;
   }) => (
     <section className="border-b border-[#dadce0] py-5">
       <h3 className="mb-3 text-[14px] font-medium text-[#202124]">
@@ -413,8 +455,8 @@ export default function Header({
         <button
           type="button"
           onClick={() => {
-            setShowMobileSearch((prev) => !prev);
-            setShowAccountMenu(false);
+            closeMenus();
+            setShowMobileSearch((previous) => !previous);
           }}
           className="ml-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#444746] hover:bg-[#f1f3f4] md:hidden"
           aria-label="Search"
@@ -490,7 +532,7 @@ export default function Header({
             className="hidden h-10 w-10 cursor-pointer items-center justify-center rounded-full text-[#444746] hover:bg-[#f1f3f4] sm:flex"
             onClick={() => {
               closeMenus();
-              setShowApps((prev) => !prev);
+              setShowApps(true);
             }}
             aria-label="Google Apps"
             title="Google apps"
@@ -505,7 +547,7 @@ export default function Header({
               onClick={() => {
                 closeMenus();
                 setGmailError("");
-                setShowAccountMenu((prev) => !prev);
+                setShowAccountMenu(true);
               }}
               className="flex h-[36px] w-[36px] cursor-pointer items-center justify-center rounded-full hover:ring-4 hover:ring-[#e8f0fe]"
               aria-label="Google Account"
@@ -618,7 +660,10 @@ export default function Header({
             }}
             className="flex h-[46px] items-center gap-3 rounded-full bg-[#e2eaed] px-4 focus-within:bg-white focus-within:shadow-md"
           >
-            <Search size={20} className="shrink-0 text-gray-600" />
+            <Search
+              size={20}
+              className="shrink-0 text-gray-600"
+            />
 
             <input
               type="search"
@@ -763,7 +808,9 @@ export default function Header({
             ))}
 
             <label className="mb-3 flex items-center gap-3 text-[12px] text-[#5f6368]">
-              <span className="w-[92px] shrink-0">Date within</span>
+              <span className="w-[92px] shrink-0">
+                Date within
+              </span>
 
               <select
                 value={advancedDate}
@@ -1027,12 +1074,18 @@ export default function Header({
                 </div>
 
                 <div className="flex items-center gap-3 text-[14px] text-[#3c4043]">
-                  <FileSpreadsheet size={17} className="text-[#a56ac5]" />
+                  <FileSpreadsheet
+                    size={17}
+                    className="text-[#a56ac5]"
+                  />
                   Plan projects quickly in Sheets
                 </div>
 
                 <div className="flex items-center gap-3 text-[14px] text-[#3c4043]">
-                  <ImageIcon size={17} className="text-[#a56ac5]" />
+                  <ImageIcon
+                    size={17}
+                    className="text-[#a56ac5]"
+                  />
                   Generate original images in Slides
                 </div>
 
@@ -1142,7 +1195,10 @@ export default function Header({
                       </span>
 
                       {density === item && (
-                        <Check size={15} className="text-[#0b57d0]" />
+                        <Check
+                          size={15}
+                          className="text-[#0b57d0]"
+                        />
                       )}
                     </button>
                   ))}
@@ -1221,6 +1277,7 @@ export default function Header({
                     <p className="text-[13px] text-[#202124]">
                       Conversation view
                     </p>
+
                     <p className="mt-1 text-[11px] text-[#5f6368]">
                       Group emails with the same subject together.
                     </p>
@@ -1229,7 +1286,7 @@ export default function Header({
                   <button
                     type="button"
                     onClick={() =>
-                      setConversationView((prev) => !prev)
+                      setConversationView((previous) => !previous)
                     }
                     role="switch"
                     aria-checked={conversationView}

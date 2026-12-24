@@ -57,7 +57,7 @@ function clearToken() {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(TOKEN_USER_KEY);
     localStorage.removeItem(TOKEN_EXPIRY_KEY);
-  } catch (error) {
+  } catch (error: unknown) {
     console.error("Unable to clear Gmail token:", error);
   }
 }
@@ -81,7 +81,7 @@ function getStoredToken(uid: string): string | null {
     }
 
     return savedToken;
-  } catch (error) {
+  } catch (error: unknown) {
     console.error("Unable to read Gmail token:", error);
     return null;
   }
@@ -97,7 +97,7 @@ function saveToken(token: string, uid: string) {
       TOKEN_EXPIRY_KEY,
       String(Date.now() + TOKEN_LIFETIME)
     );
-  } catch (error) {
+  } catch (error: unknown) {
     console.error("Unable to save Gmail token:", error);
 
     throw new Error(
@@ -150,18 +150,27 @@ export function AuthProvider({
     useState<string | null>(null);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser);
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      (currentUser: User | null) => {
+        setUser(currentUser);
 
-      if (currentUser) {
-        setGmailAccessToken(getStoredToken(currentUser.uid));
-      } else {
+        if (currentUser) {
+          setGmailAccessToken(getStoredToken(currentUser.uid));
+        } else {
+          setGmailAccessToken(null);
+          clearToken();
+        }
+
+        setLoading(false);
+      },
+      (error: Error) => {
+        console.error("Authentication state error:", error);
+        setUser(null);
         setGmailAccessToken(null);
-        clearToken();
+        setLoading(false);
       }
-
-      setLoading(false);
-    });
+    );
 
     return unsubscribe;
   }, []);
