@@ -28,6 +28,7 @@ import {
 interface SidebarProps {
   open: boolean;
   onExpand: () => void;
+  onClose?: () => void;
   activeItem: string;
   onSelect: (label: string) => void;
   labels: string[];
@@ -37,7 +38,7 @@ interface SidebarProps {
 }
 
 const menuItems = [
-  { label: "Inbox", icon: Inbox, count: "275" },
+  { label: "Inbox", icon: Inbox },
   { label: "Starred", icon: Star },
   { label: "Snoozed", icon: Clock },
   { label: "Sent", icon: Send },
@@ -54,12 +55,12 @@ const moreItems = [
   { label: "Trash", icon: Trash2 },
   { label: "Manage subscriptions", icon: Mail },
   { label: "Manage labels", icon: Settings },
-  { label: "Create new label", icon: Plus },
 ];
 
 export default function Sidebar({
   open,
   onExpand,
+  onClose,
   activeItem,
   onSelect,
   labels,
@@ -73,14 +74,19 @@ export default function Sidebar({
   const [labelError, setLabelError] = useState("");
   const [editingLabel, setEditingLabel] = useState<string | null>(null);
 
+  const closeSidebar = () => {
+    onClose?.();
+  };
+
   const handleSelect = (label: string) => {
-    if (!open) onExpand();
     onSelect(label);
+
+    if (window.innerWidth < 768) {
+      closeSidebar();
+    }
   };
 
   const handleCreateClick = () => {
-    if (!open) onExpand();
-
     setEditingLabel(null);
     setLabelName("");
     setLabelError("");
@@ -133,7 +139,6 @@ export default function Sidebar({
     item: {
       label: string;
       icon: typeof Inbox;
-      count?: string;
     },
     index: number
   ) => {
@@ -144,16 +149,9 @@ export default function Sidebar({
       <button
         key={`${item.label}-${index}`}
         type="button"
-        onClick={() => {
-          if (item.label === "Create new label") {
-            handleCreateClick();
-            return;
-          }
-
-          handleSelect(item.label);
-        }}
+        onClick={() => handleSelect(item.label)}
         title={!open ? item.label : undefined}
-        className={`flex h-9 w-full cursor-pointer items-center rounded-r-full text-left transition-colors ${
+        className={`flex h-9 w-full shrink-0 cursor-pointer items-center rounded-r-full text-left transition-colors ${
           open ? "gap-4 pl-4 pr-6" : "justify-center px-0"
         } ${
           isActive
@@ -168,21 +166,13 @@ export default function Sidebar({
         />
 
         {open && (
-          <>
-            <span
-              className={`min-w-0 flex-1 truncate text-[13px] ${
-                isActive ? "font-bold" : "font-medium"
-              }`}
-            >
-              {item.label}
-            </span>
-
-            {item.count && (
-              <span className="text-[11px] font-semibold">
-                {item.count}
-              </span>
-            )}
-          </>
+          <span
+            className={`min-w-0 flex-1 truncate text-[13px] ${
+              isActive ? "font-bold" : "font-medium"
+            }`}
+          >
+            {item.label}
+          </span>
         )}
       </button>
     );
@@ -190,20 +180,68 @@ export default function Sidebar({
 
   return (
     <>
+      {/* Mobile Overlay */}
+      {open && (
+        <button
+          type="button"
+          aria-label="Close sidebar overlay"
+          className="fixed inset-0 z-40 cursor-default bg-black/40 md:hidden"
+          onClick={closeSidebar}
+        />
+      )}
+
+      {/* Sidebar */}
       <aside
         onMouseEnter={() => {
-          if (!open) onExpand();
+          if (
+            !open &&
+            typeof window !== "undefined" &&
+            window.innerWidth >= 768
+          ) {
+            onExpand();
+          }
         }}
-        className={`min-h-[calc(100vh-64px)] shrink-0 bg-[#f8fafd] transition-all duration-200 ${
-          open ? "w-[256px]" : "w-[72px]"
-        }`}
+        className={`
+          fixed inset-y-0 left-0 z-50
+          flex h-dvh min-h-0 shrink-0 flex-col
+          overflow-hidden bg-[#f8fafd]
+          transition-all duration-200 ease-in-out
+          w-[min(280px,85vw)]
+
+          ${open ? "translate-x-0" : "-translate-x-full"}
+
+          md:relative md:inset-auto md:z-auto
+          md:h-full md:translate-x-0
+
+          ${open ? "md:w-[256px]" : "md:w-[72px]"}
+        `}
       >
-        <div className="px-2 pt-4">
+        {/* Mobile Header */}
+        <div className="flex h-14 shrink-0 items-center justify-between px-5 md:hidden">
+          <span className="text-[18px] font-medium text-[#444746]">
+            Gmail
+          </span>
+
+          <button
+            type="button"
+            onClick={closeSidebar}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-[#5f6368] hover:bg-[#e8eaed]"
+            aria-label="Close sidebar"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        {/* Sidebar Content */}
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-2 pt-4 pb-5">
+          {/* Compose */}
           <button
             type="button"
             onClick={() => handleSelect("Compose")}
-            className={`mb-4 flex h-[52px] cursor-pointer items-center rounded-2xl bg-[#c2e7ff] text-[#001d35] shadow-sm transition-colors hover:shadow-md ${
-              open ? "w-[142px] gap-3 px-5" : "w-[52px] justify-center"
+            className={`mb-4 flex h-[52px] shrink-0 cursor-pointer items-center rounded-2xl bg-[#c2e7ff] text-[#001d35] shadow-sm transition-colors hover:shadow-md ${
+              open
+                ? "w-[142px] gap-3 px-5"
+                : "w-[52px] justify-center"
             }`}
             title={!open ? "Compose" : undefined}
           >
@@ -216,15 +254,17 @@ export default function Sidebar({
             )}
           </button>
 
+          {/* Main Menu */}
           <div className="flex flex-col gap-1">
             {menuItems.slice(0, 5).map((item, index) =>
               renderMenuItem(item, index)
             )}
 
+            {/* More Button */}
             <button
               type="button"
               onClick={() => setMoreOpen((prev) => !prev)}
-              className={`flex h-9 w-full cursor-pointer items-center rounded-r-full text-[#444746] transition-colors hover:bg-[#f2f6fc] ${
+              className={`flex h-9 w-full shrink-0 cursor-pointer items-center rounded-r-full text-[#444746] transition-colors hover:bg-[#f2f6fc] ${
                 open ? "gap-4 pl-4 pr-6" : "justify-center"
               }`}
               title={!open ? "More" : undefined}
@@ -242,17 +282,38 @@ export default function Sidebar({
               )}
             </button>
 
-            {moreOpen &&
-              menuItems.slice(5).map((item, index) =>
-                renderMenuItem(item, index + 5)
-              )}
+            {/* More Items */}
+            {moreOpen && (
+              <>
+                {menuItems.slice(5).map((item, index) =>
+                  renderMenuItem(item, index + 5)
+                )}
 
-            {moreOpen &&
-              moreItems.map((item, index) =>
-                renderMenuItem(item, index + 6)
-              )}
+                {moreItems.map((item, index) =>
+                  renderMenuItem(item, index + 6)
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleCreateClick}
+                  className={`flex h-9 w-full shrink-0 cursor-pointer items-center rounded-r-full text-[#444746] hover:bg-[#f2f6fc] ${
+                    open ? "gap-4 pl-4" : "justify-center"
+                  }`}
+                  title={!open ? "Create new label" : undefined}
+                >
+                  <Plus size={20} />
+
+                  {open && (
+                    <span className="text-[13px]">
+                      Create new label
+                    </span>
+                  )}
+                </button>
+              </>
+            )}
           </div>
 
+          {/* Labels */}
           {open && (
             <div className="mt-6 px-4">
               <div className="mb-3 flex items-center justify-between">
@@ -274,7 +335,7 @@ export default function Sidebar({
                 {labels.map((label) => (
                   <div
                     key={label}
-                    className={`group flex h-8 w-full items-center rounded-r-full pr-1 ${
+                    className={`group flex h-8 w-full min-w-0 items-center rounded-r-full pr-1 ${
                       activeItem === label
                         ? "bg-[#d3e3fd] text-[#001d35]"
                         : "text-[#444746] hover:bg-[#f2f6fc]"
@@ -334,6 +395,7 @@ export default function Sidebar({
         </div>
       </aside>
 
+      {/* Create / Rename Label Dialog */}
       {showLabelDialog && (
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30 px-4"

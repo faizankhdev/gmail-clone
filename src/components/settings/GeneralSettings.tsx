@@ -7,7 +7,13 @@ import {
   Save,
   RotateCcw,
   Plus,
+  Mail,
+  CheckCircle2,
+  LoaderCircle,
+  AlertCircle,
 } from "lucide-react";
+
+import { useAuth } from "@/context/AuthContext";
 
 interface GeneralSettingsData {
   language: string;
@@ -57,12 +63,20 @@ const availableStars = [
 const SETTINGS_KEY = "gmail-general-settings";
 
 export default function GeneralSettings() {
+  const { user, gmailAccessToken, connectGmail } = useAuth();
+
   const [open, setOpen] = useState(false);
   const [settings, setSettings] =
     useState<GeneralSettingsData>(defaultSettings);
   const [savedSettings, setSavedSettings] =
     useState<GeneralSettingsData>(defaultSettings);
   const [savedMessage, setSavedMessage] = useState(false);
+
+  const [connectingGmail, setConnectingGmail] = useState(false);
+  const [gmailError, setGmailError] = useState("");
+  const [gmailSuccess, setGmailSuccess] = useState("");
+
+  const isGmailConnected = Boolean(gmailAccessToken);
 
   useEffect(() => {
     const handleOpen = () => {
@@ -125,6 +139,38 @@ export default function GeneralSettings() {
       );
     } catch (error) {
       console.error("Unable to save settings:", error);
+    }
+  };
+
+  const connectGoogleGmail = async () => {
+    if (connectingGmail) return;
+
+    setConnectingGmail(true);
+    setGmailError("");
+    setGmailSuccess("");
+
+    try {
+      if (!user) {
+        throw new Error("Please log in before connecting Gmail.");
+      }
+
+      const token = await connectGmail();
+
+      if (!token) {
+        throw new Error("Google did not return a Gmail access token.");
+      }
+
+      setGmailSuccess("Gmail connected successfully. You can now send emails directly.");
+    } catch (error) {
+      console.error("Gmail connection error:", error);
+
+      setGmailError(
+        error instanceof Error
+          ? error.message
+          : "Unable to connect Gmail. Please try again."
+      );
+    } finally {
+      setConnectingGmail(false);
     }
   };
 
@@ -289,6 +335,79 @@ export default function GeneralSettings() {
               ))}
             </div>
           </div>
+
+          {/* GMAIL CONNECTION */}
+          <section className={sectionClass}>
+            <h2 className={headingClass}>Connect Gmail</h2>
+
+            <div className="max-w-[650px] rounded-lg border border-[#dadce0] bg-white p-5">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#f1f3f4]">
+                    <Mail size={22} className="text-[#5f6368]" />
+                  </div>
+
+                  <div>
+                    <p className="text-[14px] font-medium text-[#202124]">
+                      Google Gmail
+                    </p>
+
+                    <p className="mt-1 text-[12px] text-[#5f6368]">
+                      {isGmailConnected
+                        ? user?.email || "Gmail connected"
+                        : "Connect your Google account to send real emails."}
+                    </p>
+                  </div>
+                </div>
+
+                {isGmailConnected ? (
+                  <span className="flex items-center gap-2 rounded-full bg-[#e6f4ea] px-3 py-2 text-[12px] font-medium text-[#188038]">
+                    <CheckCircle2 size={15} />
+                    Connected
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={connectGoogleGmail}
+                    disabled={connectingGmail || !user}
+                    className="flex items-center gap-2 rounded-full bg-[#0b57d0] px-5 py-2.5 text-[13px] font-medium text-white hover:bg-[#0842a0] disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {connectingGmail ? (
+                      <>
+                        <LoaderCircle size={16} className="animate-spin" />
+                        Connecting...
+                      </>
+                    ) : (
+                      <>
+                        <Mail size={16} />
+                        Connect Gmail
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+
+              <p className={descriptionClass}>
+                Connect Gmail here once. After successful authorization,
+                the Send button will use your connection without opening
+                another Google popup.
+              </p>
+
+              {gmailSuccess && (
+                <p className="mt-3 flex items-start gap-2 text-[12px] text-[#188038]">
+                  <CheckCircle2 size={15} className="mt-0.5 shrink-0" />
+                  {gmailSuccess}
+                </p>
+              )}
+
+              {gmailError && (
+                <p className="mt-3 flex items-start gap-2 text-[12px] text-[#d93025]">
+                  <AlertCircle size={15} className="mt-0.5 shrink-0" />
+                  {gmailError}
+                </p>
+              )}
+            </div>
+          </section>
 
           <section className={sectionClass}>
             <h2 className={headingClass}>Language</h2>
@@ -515,10 +634,7 @@ export default function GeneralSettings() {
             <Toggle
               checked={settings.personalIndicators}
               onChange={() =>
-                update(
-                  "personalIndicators",
-                  !settings.personalIndicators
-                )
+                update("personalIndicators", !settings.personalIndicators)
               }
               label="Show indicators"
               description="Show indicators next to messages sent to you and other recipients."
@@ -547,9 +663,7 @@ export default function GeneralSettings() {
             <h2 className={headingClass}>Images</h2>
 
             <Radio
-              checked={
-                settings.images === "Always display external images"
-              }
+              checked={settings.images === "Always display external images"}
               onChange={() =>
                 update("images", "Always display external images")
               }
@@ -557,9 +671,7 @@ export default function GeneralSettings() {
             />
 
             <Radio
-              checked={
-                settings.images === "Ask before displaying external images"
-              }
+              checked={settings.images === "Ask before displaying external images"}
               onChange={() =>
                 update("images", "Ask before displaying external images")
               }
@@ -571,9 +683,7 @@ export default function GeneralSettings() {
             <h2 className={headingClass}>Desktop notifications</h2>
 
             <Radio
-              checked={
-                settings.notifications === "New mail notifications on"
-              }
+              checked={settings.notifications === "New mail notifications on"}
               onChange={() =>
                 update("notifications", "New mail notifications on")
               }
@@ -581,9 +691,7 @@ export default function GeneralSettings() {
             />
 
             <Radio
-              checked={
-                settings.notifications === "Important mail notifications on"
-              }
+              checked={settings.notifications === "Important mail notifications on"}
               onChange={() =>
                 update("notifications", "Important mail notifications on")
               }

@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Mail } from "lucide-react";
@@ -9,7 +9,7 @@ import { useAuth } from "@/context/AuthContext";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { user, loading, login, googleLogin } = useAuth();
+  const { login, googleLogin } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -17,12 +17,9 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    if (!loading && user) router.replace("/");
-  }, [user, loading, router]);
-
   const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
     setError("");
     setBusy(true);
 
@@ -30,7 +27,11 @@ export default function LoginPage() {
       await login(email.trim(), password);
       router.replace("/");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to sign in.");
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to sign in. Please try again."
+      );
     } finally {
       setBusy(false);
     }
@@ -44,7 +45,11 @@ export default function LoginPage() {
       await googleLogin();
       router.replace("/");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Google sign-in failed.");
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Google sign-in failed."
+      );
     } finally {
       setBusy(false);
     }
@@ -57,9 +62,11 @@ export default function LoginPage() {
           <div className="mb-5 flex justify-center">
             <Mail size={38} className="text-[#4285f4]" />
           </div>
+
           <h1 className="text-[28px] font-normal text-[#202124]">
             Welcome back
           </h1>
+
           <p className="mt-2 text-sm text-[#5f6368]">
             Sign in to continue to Gmail Clone
           </p>
@@ -70,6 +77,7 @@ export default function LoginPage() {
             <label className="mb-2 block text-sm text-[#3c4043]">
               Email
             </label>
+
             <input
               type="email"
               required
@@ -85,6 +93,7 @@ export default function LoginPage() {
             <label className="mb-2 block text-sm text-[#3c4043]">
               Password
             </label>
+
             <div className="relative">
               <input
                 type={showPassword ? "text" : "password"}
@@ -95,13 +104,18 @@ export default function LoginPage() {
                 placeholder="Enter your password"
                 className="h-12 w-full rounded-md border border-[#dadce0] px-3 pr-12 text-sm outline-none focus:border-[#1a73e8] focus:ring-1 focus:ring-[#1a73e8]"
               />
+
               <button
                 type="button"
                 onClick={() => setShowPassword((value) => !value)}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-[#5f6368]"
                 aria-label="Toggle password visibility"
               >
-                {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+                {showPassword ? (
+                  <EyeOff size={19} />
+                ) : (
+                  <Eye size={19} />
+                )}
               </button>
             </div>
           </div>
@@ -148,7 +162,10 @@ export default function LoginPage() {
 
         <p className="mt-8 text-center text-sm text-[#5f6368]">
           Don&apos;t have an account?{" "}
-          <Link href="/signup" className="font-medium text-[#0b57d0] hover:underline">
+          <Link
+            href="/signup"
+            className="font-medium text-[#0b57d0] hover:underline"
+          >
             Create account
           </Link>
         </p>
