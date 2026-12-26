@@ -40,7 +40,7 @@ export interface GmailMessageList {
 export interface GmailMessagesResponse {
   messages: GmailMessage[];
   nextPageToken?: string;
-  resultSizeEstimate?: number;
+  resultSizeEstimate: number;
 }
 
 export interface GmailProfile {
@@ -88,41 +88,59 @@ async function gmailRequest<T>(
     );
   }
 
-  const response = await fetch(
-    `${GMAIL_API}${endpoint}`,
-    {
-      ...options,
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        Accept: "application/json",
-        ...(options.body
-          ? { "Content-Type": "application/json" }
-          : {}),
-        ...options.headers,
-      },
-      cache: "no-store",
-    }
-  );
+  const response = await fetch(`${GMAIL_API}${endpoint}`, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: "application/json",
+      ...(options.body
+        ? { "Content-Type": "application/json" }
+        : {}),
+      ...options.headers,
+    },
+    cache: "no-store",
+  });
 
   if (!response.ok) {
     const error = await response.json().catch(() => null);
+
+    const apiError = error?.error;
+
     const message =
-      error?.error?.message ||
+      apiError?.message ||
       `Gmail API error: ${response.status}`;
 
     if (response.status === 401) {
       throw new Error(
-        "Gmail session expired. Please reconnect Gmail."
+        `Gmail session expired. Please reconnect Gmail. Details: ${message}`
       );
     }
 
     if (response.status === 403) {
+      const errorReasons = [
+        ...(apiError?.errors ?? []).map(
+          (item: { reason?: string }) => item.reason
+        ),
+        ...(apiError?.details ?? []).map(
+          (item: { reason?: string; metadata?: { service?: string } }) =>
+            item.reason || item.metadata?.service
+        ),
+      ].filter(Boolean);
+
+      const uniqueReasons = [...new Set(errorReasons)];
+
+      const reasonText = uniqueReasons.length
+        ? uniqueReasons.join(", ")
+        : "No specific reason returned by Google";
+
       throw new Error(
-        "Gmail permission denied. Please reconnect Gmail and allow the required Gmail permissions."
+        `Gmail API 403: ${message} | Reason: ${reasonText}`
       );
     }
 
-    throw new Error(message);
+    throw new Error(
+      `${message} (HTTP ${response.status})`
+    );
   }
 
   if (response.status === 204) {
@@ -462,7 +480,7 @@ export async function getGmailMessages(
   return {
     messages,
     nextPageToken: list.nextPageToken,
-    resultSizeEstimate: list.resultSizeEstimate,
+    resultSizeEstimate: list.resultSizeEstimate ?? 0,
   };
 }
 
