@@ -66,6 +66,11 @@ export interface SendGmailMessageOptions {
   threadId?: string;
 }
 
+export interface GmailModifyOptions {
+  addLabelIds?: string[];
+  removeLabelIds?: string[];
+}
+
 const GMAIL_API =
   "https://gmail.googleapis.com/gmail/v1/users/me";
 
@@ -74,7 +79,8 @@ const sleep = (ms: number) =>
 
 async function gmailRequest<T>(
   accessToken: string,
-  endpoint: string
+  endpoint: string,
+  options: RequestInit = {}
 ): Promise<T> {
   if (!accessToken) {
     throw new Error(
@@ -82,13 +88,21 @@ async function gmailRequest<T>(
     );
   }
 
-  const response = await fetch(`${GMAIL_API}${endpoint}`, {
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      Accept: "application/json",
-    },
-    cache: "no-store",
-  });
+  const response = await fetch(
+    `${GMAIL_API}${endpoint}`,
+    {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/json",
+        ...(options.body
+          ? { "Content-Type": "application/json" }
+          : {}),
+        ...options.headers,
+      },
+      cache: "no-store",
+    }
+  );
 
   if (!response.ok) {
     const error = await response.json().catch(() => null);
@@ -104,11 +118,15 @@ async function gmailRequest<T>(
 
     if (response.status === 403) {
       throw new Error(
-        "Gmail permission denied. Please reconnect Gmail and allow Gmail sending permission."
+        "Gmail permission denied. Please reconnect Gmail and allow the required Gmail permissions."
       );
     }
 
     throw new Error(message);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
   }
 
   return response.json() as Promise<T>;
@@ -176,7 +194,7 @@ async function mapWithConcurrency<T, R>(
 }
 
 /* --------------------------------
-   SEND EMAIL HELPERS
+   BASE64 HELPERS
 --------------------------------- */
 
 function encodeBase64(value: string): string {
@@ -246,6 +264,10 @@ function getAttachmentBase64(dataUrl: string): string {
   return dataUrl.slice(commaIndex + 1);
 }
 
+/* --------------------------------
+   CREATE MIME MESSAGE
+--------------------------------- */
+
 function createMimeMessage(
   options: SendGmailMessageOptions
 ): string {
@@ -258,7 +280,9 @@ function createMimeMessage(
   validateEmailAddresses(bcc, "Bcc");
 
   if (!to.length) {
-    throw new Error("Please enter at least one recipient.");
+    throw new Error(
+      "Please enter at least one recipient."
+    );
   }
 
   const attachments = options.attachments ?? [];
@@ -292,9 +316,10 @@ function createMimeMessage(
       encodeBase64(options.message || "")
     );
   } else {
-    const boundary = `gmail-boundary-${Date.now()}-${Math.random()
-      .toString(36)
-      .slice(2)}`;
+    const boundary =
+      `gmail-boundary-${Date.now()}-${Math.random()
+        .toString(36)
+        .slice(2)}`;
 
     headers.push(
       `Content-Type: multipart/mixed; boundary="${boundary}"`
@@ -336,19 +361,13 @@ function createMimeMessage(
 }
 
 /* --------------------------------
-   SEND REAL GMAIL MESSAGE
+   SEND GMAIL MESSAGE
 --------------------------------- */
 
 export async function sendGmailMessage(
   accessToken: string,
   options: SendGmailMessageOptions
 ): Promise<GmailMessage> {
-  if (!accessToken) {
-    throw new Error(
-      "Gmail access token missing. Please reconnect Gmail."
-    );
-  }
-
   const rawMessage = createMimeMessage(options);
 
   const body: {
@@ -362,42 +381,14 @@ export async function sendGmailMessage(
     body.threadId = options.threadId;
   }
 
-  const response = await fetch(
-    `${GMAIL_API}/messages/send`,
+  return gmailRequest<GmailMessage>(
+    accessToken,
+    "/messages/send",
     {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
       body: JSON.stringify(body),
-      cache: "no-store",
     }
   );
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => null);
-    const message =
-      error?.error?.message ||
-      `Gmail sending failed: ${response.status}`;
-
-    if (response.status === 401) {
-      throw new Error(
-        "Gmail session expired. Please reconnect Gmail."
-      );
-    }
-
-    if (response.status === 403) {
-      throw new Error(
-        "Gmail sending permission missing. Reconnect Gmail and allow the Gmail send permission."
-      );
-    }
-
-    throw new Error(message);
-  }
-
-  return response.json() as Promise<GmailMessage>;
 }
 
 /* --------------------------------
@@ -504,6 +495,165 @@ export async function getGmailThread(
       accessToken,
       `/threads/${encodeURIComponent(threadId)}?format=full`
     )
+  );
+}
+
+/* --------------------------------
+   MODIFY GMAIL MESSAGE LABELS
+--------------------------------- */
+
+export async function modifyGmailMessage(
+  accessToken: string,
+  messageId: string,
+  options: GmailModifyOptions
+): Promise<GmailMessage> {
+  return gmailRequest<GmailMessage>(
+    accessToken,
+    `/messages/${encodeURIComponent(messageId)}/modify`,
+    {
+      method: "POST",
+      body: JSON.stringify(options),
+    }
+  );
+}
+
+/* --------------------------------
+   ARCHIVE
+--------------------------------- */
+
+export async function archiveGmailMessage(
+  accessToken: string,
+  messageId: string
+): Promise<GmailMessage> {
+  return modifyGmailMessage(
+    accessToken,
+    messageId,
+    {
+      removeLabelIds: ["INBOX"],
+    }
+  );
+}
+
+/* --------------------------------
+   MOVE TO TRASH
+--------------------------------- */
+
+export async function trashGmailMessage(
+  accessToken: string,
+  messageId: string
+): Promise<GmailMessage> {
+  return gmailRequest<GmailMessage>(
+    accessToken,
+    `/messages/${encodeURIComponent(messageId)}/trash`,
+    {
+      method: "POST",
+    }
+  );
+}
+
+/* --------------------------------
+   RESTORE FROM TRASH
+--------------------------------- */
+
+export async function untrashGmailMessage(
+  accessToken: string,
+  messageId: string
+): Promise<GmailMessage> {
+  return gmailRequest<GmailMessage>(
+    accessToken,
+    `/messages/${encodeURIComponent(messageId)}/untrash`,
+    {
+      method: "POST",
+    }
+  );
+}
+
+/* --------------------------------
+   MARK AS SPAM
+--------------------------------- */
+
+export async function spamGmailMessage(
+  accessToken: string,
+  messageId: string
+): Promise<GmailMessage> {
+  return modifyGmailMessage(
+    accessToken,
+    messageId,
+    {
+      addLabelIds: ["SPAM"],
+      removeLabelIds: ["INBOX"],
+    }
+  );
+}
+
+/* --------------------------------
+   REMOVE FROM SPAM
+--------------------------------- */
+
+export async function unspamGmailMessage(
+  accessToken: string,
+  messageId: string
+): Promise<GmailMessage> {
+  return modifyGmailMessage(
+    accessToken,
+    messageId,
+    {
+      removeLabelIds: ["SPAM"],
+    }
+  );
+}
+
+/* --------------------------------
+   STAR / UNSTAR
+--------------------------------- */
+
+export async function setGmailStarred(
+  accessToken: string,
+  messageId: string,
+  starred: boolean
+): Promise<GmailMessage> {
+  return modifyGmailMessage(
+    accessToken,
+    messageId,
+    starred
+      ? { addLabelIds: ["STARRED"] }
+      : { removeLabelIds: ["STARRED"] }
+  );
+}
+
+/* --------------------------------
+   IMPORTANT / NOT IMPORTANT
+--------------------------------- */
+
+export async function setGmailImportant(
+  accessToken: string,
+  messageId: string,
+  important: boolean
+): Promise<GmailMessage> {
+  return modifyGmailMessage(
+    accessToken,
+    messageId,
+    important
+      ? { addLabelIds: ["IMPORTANT"] }
+      : { removeLabelIds: ["IMPORTANT"] }
+  );
+}
+
+/* --------------------------------
+   READ / UNREAD
+--------------------------------- */
+
+export async function setGmailRead(
+  accessToken: string,
+  messageId: string,
+  isRead: boolean
+): Promise<GmailMessage> {
+  return modifyGmailMessage(
+    accessToken,
+    messageId,
+    isRead
+      ? { removeLabelIds: ["UNREAD"] }
+      : { addLabelIds: ["UNREAD"] }
   );
 }
 

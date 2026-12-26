@@ -303,18 +303,18 @@ export default function AppLayout({ children }: AppLayoutProps) {
 
         {/* INBOX */}
 
-        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain bg-white">
-          <Inbox
-            key={user.uid}
-            activeItem={activeItem}
-            onNavigate={handleNavigate}
-            searchQuery={searchQuery}
-            labels={labels}
-            labelAction={labelAction}
-          />
+      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-2xl bg-white">
+  <Inbox
+    key={user.uid}
+    activeItem={activeItem}
+    onNavigate={handleNavigate}
+    searchQuery={searchQuery}
+    labels={labels}
+    labelAction={labelAction}
+  />
 
-          {children}
-        </main>
+  {children}
+</main>
       </div>
 
       {/* SETTINGS */}

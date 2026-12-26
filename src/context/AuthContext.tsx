@@ -1,4 +1,3 @@
-
 "use client";
 
 import {
@@ -26,7 +25,7 @@ import {
   type UserCredential,
 } from "firebase/auth";
 
-import { auth } from "@/lib/firebase";
+import { auth, googleProvider } from "@/lib/firebase";
 
 interface AuthContextType {
   user: User | null;
@@ -53,13 +52,9 @@ const TOKEN_LIFETIME = 55 * 60 * 1000;
 function clearToken() {
   if (typeof window === "undefined") return;
 
-  try {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(TOKEN_USER_KEY);
-    localStorage.removeItem(TOKEN_EXPIRY_KEY);
-  } catch (error: unknown) {
-    console.error("Unable to clear Gmail token:", error);
-  }
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(TOKEN_USER_KEY);
+  localStorage.removeItem(TOKEN_EXPIRY_KEY);
 }
 
 function getStoredToken(uid: string): string | null {
@@ -81,7 +76,7 @@ function getStoredToken(uid: string): string | null {
     }
 
     return savedToken;
-  } catch (error: unknown) {
+  } catch (error) {
     console.error("Unable to read Gmail token:", error);
     return null;
   }
@@ -97,7 +92,7 @@ function saveToken(token: string, uid: string) {
       TOKEN_EXPIRY_KEY,
       String(Date.now() + TOKEN_LIFETIME)
     );
-  } catch (error: unknown) {
+  } catch (error) {
     console.error("Unable to save Gmail token:", error);
 
     throw new Error(
@@ -106,30 +101,7 @@ function saveToken(token: string, uid: string) {
   }
 }
 
-function createGmailProvider() {
-  const provider = new GoogleAuthProvider();
-
-  provider.addScope("https://www.googleapis.com/auth/gmail.modify");
-  provider.addScope("https://www.googleapis.com/auth/gmail.send");
-
-  provider.setCustomParameters({
-    prompt: "select_account consent",
-  });
-
-  return provider;
-}
-
-function createGoogleProvider() {
-  const provider = new GoogleAuthProvider();
-
-  provider.setCustomParameters({
-    prompt: "select_account",
-  });
-
-  return provider;
-}
-
-function hasGoogleProvider(user: User) {
+function hasGoogleProvider(user: User): boolean {
   return user.providerData.some(
     (provider) => provider.providerId === "google.com"
   );
@@ -137,6 +109,48 @@ function hasGoogleProvider(user: User) {
 
 function getGoogleCredential(result: UserCredential) {
   return GoogleAuthProvider.credentialFromResult(result);
+}
+
+async function getGmailTokenFromResult(
+  result: UserCredential
+): Promise<string> {
+  const credential = getGoogleCredential(result);
+  const accessToken = credential?.accessToken;
+
+  if (!accessToken) {
+    throw new Error(
+      "Google did not return a Gmail access token. Please allow Gmail permissions and try again."
+    );
+  }
+
+  const googleProviderData = result.user.providerData.find(
+    (item) => item.providerId === "google.com"
+  );
+
+  const googleEmail = googleProviderData?.email;
+  const firebaseEmail = result.user.email;
+
+  if (
+    googleEmail &&
+    firebaseEmail &&
+    googleEmail.toLowerCase() !== firebaseEmail.toLowerCase()
+  ) {
+    throw new Error(
+      "The Google email does not match this account."
+    );
+  }
+
+  saveToken(accessToken, result.user.uid);
+
+  return accessToken;
+}
+
+async function requestGmailAccess(user: User): Promise<string> {
+  const result = hasGoogleProvider(user)
+    ? await reauthenticateWithPopup(user, googleProvider)
+    : await linkWithPopup(user, googleProvider);
+
+  return getGmailTokenFromResult(result);
 }
 
 export function AuthProvider({
@@ -152,7 +166,7 @@ export function AuthProvider({
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(
       auth,
-      (currentUser: User | null) => {
+      (currentUser) => {
         setUser(currentUser);
 
         if (currentUser) {
@@ -164,7 +178,7 @@ export function AuthProvider({
 
         setLoading(false);
       },
-      (error: Error) => {
+      (error) => {
         console.error("Authentication state error:", error);
         setUser(null);
         setGmailAccessToken(null);
@@ -214,45 +228,61 @@ export function AuthProvider({
       await sendEmailVerification(credential.user);
 
       setUser(credential.user);
+      setGmailAccessToken(null);
     },
     []
   );
 
-  const login = useCallback(async (email: string, password: string) => {
-    const credential = await signInWithEmailAndPassword(
-      auth,
-      email.trim(),
-      password
-    );
-
-    await credential.user.reload();
-
-    const currentUser = auth.currentUser;
-
-    if (!currentUser) {
-      throw new Error("Unable to load your account.");
-    }
-
-    if (!currentUser.emailVerified) {
-      await signOut(auth);
-
-      setUser(null);
-      setGmailAccessToken(null);
-
-      throw new Error(
-        "Please verify this email before logging in. Check your inbox and spam folder."
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const credential = await signInWithEmailAndPassword(
+        auth,
+        email.trim(),
+        password
       );
-    }
 
-    setUser(currentUser);
-    setGmailAccessToken(getStoredToken(currentUser.uid));
-  }, []);
+      await credential.user.reload();
+
+      const currentUser = auth.currentUser;
+
+      if (!currentUser) {
+        throw new Error("Unable to load your account.");
+      }
+
+      if (!currentUser.emailVerified) {
+        await signOut(auth);
+        setUser(null);
+        setGmailAccessToken(null);
+
+        throw new Error(
+          "Please verify this email before logging in."
+        );
+      }
+
+      setUser(currentUser);
+
+      const savedToken = getStoredToken(currentUser.uid);
+
+      if (savedToken) {
+        setGmailAccessToken(savedToken);
+        return;
+      }
+
+      const accessToken = await requestGmailAccess(currentUser);
+
+      setUser(auth.currentUser);
+      setGmailAccessToken(accessToken);
+    },
+    []
+  );
 
   const googleLogin = useCallback(async () => {
-    const result = await signInWithPopup(auth, createGoogleProvider());
+    const result = await signInWithPopup(auth, googleProvider);
+
+    const accessToken = await getGmailTokenFromResult(result);
 
     setUser(result.user);
-    setGmailAccessToken(getStoredToken(result.user.uid));
+    setGmailAccessToken(accessToken);
   }, []);
 
   const connectGmail = useCallback(async (): Promise<string> => {
@@ -262,41 +292,9 @@ export function AuthProvider({
       throw new Error("Please log in before connecting Gmail.");
     }
 
-    const provider = createGmailProvider();
+    const accessToken = await requestGmailAccess(currentUser);
 
-    const result = hasGoogleProvider(currentUser)
-      ? await reauthenticateWithPopup(currentUser, provider)
-      : await linkWithPopup(currentUser, provider);
-
-    const googleCredential = getGoogleCredential(result);
-    const accessToken = googleCredential?.accessToken;
-
-    if (!accessToken) {
-      throw new Error(
-        "Google did not return a Gmail access token. Please try connecting Gmail again."
-      );
-    }
-
-    const googleProviderData = result.user.providerData.find(
-      (item) => item.providerId === "google.com"
-    );
-
-    const googleEmail = googleProviderData?.email;
-    const firebaseEmail = result.user.email;
-
-    if (
-      googleEmail &&
-      firebaseEmail &&
-      googleEmail.toLowerCase() !== firebaseEmail.toLowerCase()
-    ) {
-      throw new Error(
-        "Please select the same Google email address that you use for this account."
-      );
-    }
-
-    saveToken(accessToken, result.user.uid);
-
-    setUser(result.user);
+    setUser(auth.currentUser);
     setGmailAccessToken(accessToken);
 
     return accessToken;

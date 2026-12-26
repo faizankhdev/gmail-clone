@@ -180,7 +180,6 @@ export default function Sidebar({
 
   return (
     <>
-      {/* Mobile Overlay */}
       {open && (
         <button
           type="button"
@@ -190,7 +189,6 @@ export default function Sidebar({
         />
       )}
 
-      {/* Sidebar */}
       <aside
         onMouseEnter={() => {
           if (
@@ -216,7 +214,6 @@ export default function Sidebar({
           ${open ? "md:w-[256px]" : "md:w-[72px]"}
         `}
       >
-        {/* Mobile Header */}
         <div className="flex h-14 shrink-0 items-center justify-between px-5 md:hidden">
           <span className="text-[18px] font-medium text-[#444746]">
             Gmail
@@ -232,16 +229,15 @@ export default function Sidebar({
           </button>
         </div>
 
-        {/* Sidebar Content */}
         <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-2 pt-4 pb-5">
           {/* Compose */}
           <button
             type="button"
             onClick={() => handleSelect("Compose")}
-            className={`mb-4 flex h-[52px] shrink-0 cursor-pointer items-center rounded-2xl bg-[#c2e7ff] text-[#001d35] shadow-sm transition-colors hover:shadow-md ${
+            className={`mb-4 flex h-[48px] shrink-0 cursor-pointer items-center rounded-2xl bg-[#c2e7ff] text-[#001d35] shadow-sm transition-colors hover:shadow-md ${
               open
                 ? "w-[142px] gap-3 px-5"
-                : "w-[52px] justify-center"
+                : "w-[56px] justify-center"
             }`}
             title={!open ? "Compose" : undefined}
           >
@@ -254,13 +250,11 @@ export default function Sidebar({
             )}
           </button>
 
-          {/* Main Menu */}
           <div className="flex flex-col gap-1">
             {menuItems.slice(0, 5).map((item, index) =>
               renderMenuItem(item, index)
             )}
 
-            {/* More Button */}
             <button
               type="button"
               onClick={() => setMoreOpen((prev) => !prev)}
@@ -282,7 +276,6 @@ export default function Sidebar({
               )}
             </button>
 
-            {/* More Items */}
             {moreOpen && (
               <>
                 {menuItems.slice(5).map((item, index) =>
@@ -313,7 +306,6 @@ export default function Sidebar({
             )}
           </div>
 
-          {/* Labels */}
           {open && (
             <div className="mt-6 px-4">
               <div className="mb-3 flex items-center justify-between">
@@ -395,7 +387,6 @@ export default function Sidebar({
         </div>
       </aside>
 
-      {/* Create / Rename Label Dialog */}
       {showLabelDialog && (
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30 px-4"

@@ -1,41 +1,16 @@
-
 "use client";
 
-import { useState, type FormEvent } from "react";
-import Link from "next/link";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff, Mail } from "lucide-react";
+import { Mail, LoaderCircle } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login, googleLogin } = useAuth();
+  const { googleLogin } = useAuth();
 
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-
-  const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
-    setError("");
-    setBusy(true);
-
-    try {
-      await login(email.trim(), password);
-      router.replace("/");
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to sign in. Please try again."
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const handleGoogleLogin = async () => {
     setError("");
@@ -45,10 +20,12 @@ export default function LoginPage() {
       await googleLogin();
       router.replace("/");
     } catch (err) {
+      console.error("Google login error:", err);
+
       setError(
         err instanceof Error
           ? err.message
-          : "Google sign-in failed."
+          : "Google sign-in failed. Please try again."
       );
     } finally {
       setBusy(false);
@@ -64,110 +41,66 @@ export default function LoginPage() {
           </div>
 
           <h1 className="text-[28px] font-normal text-[#202124]">
-            Welcome back
+            Welcome to Gmail Clone
           </h1>
 
-          <p className="mt-2 text-sm text-[#5f6368]">
-            Sign in to continue to Gmail Clone
+          <p className="mt-3 text-sm leading-6 text-[#5f6368]">
+            Sign in with your existing Google account to access
+            your Gmail messages.
           </p>
         </div>
 
-        <form onSubmit={handleLogin} className="space-y-5">
-          <div>
-            <label className="mb-2 block text-sm text-[#3c4043]">
-              Email
-            </label>
-
-            <input
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="Enter your email"
-              className="h-12 w-full rounded-md border border-[#dadce0] px-3 text-sm outline-none focus:border-[#1a73e8] focus:ring-1 focus:ring-[#1a73e8]"
-            />
-          </div>
-
-          <div>
-            <label className="mb-2 block text-sm text-[#3c4043]">
-              Password
-            </label>
-
-            <div className="relative">
-              <input
-                type={showPassword ? "text" : "password"}
-                required
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter your password"
-                className="h-12 w-full rounded-md border border-[#dadce0] px-3 pr-12 text-sm outline-none focus:border-[#1a73e8] focus:ring-1 focus:ring-[#1a73e8]"
-              />
-
-              <button
-                type="button"
-                onClick={() => setShowPassword((value) => !value)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#5f6368]"
-                aria-label="Toggle password visibility"
-              >
-                {showPassword ? (
-                  <EyeOff size={19} />
-                ) : (
-                  <Eye size={19} />
-                )}
-              </button>
-            </div>
-          </div>
-
-          <div className="flex justify-end">
-            <Link
-              href="/forgot-password"
-              className="text-sm font-medium text-[#0b57d0] hover:underline"
-            >
-              Forgot password?
-            </Link>
-          </div>
-
-          {error && (
-            <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
-              {error}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            disabled={busy}
-            className="h-11 w-full rounded-full bg-[#0b57d0] text-sm font-medium text-white hover:bg-[#0842a0] disabled:opacity-60"
-          >
-            {busy ? "Signing in..." : "Sign in"}
-          </button>
-        </form>
-
-        <div className="my-6 flex items-center gap-3">
-          <div className="h-px flex-1 bg-[#e0e3e7]" />
-          <span className="text-xs text-[#5f6368]">OR</span>
-          <div className="h-px flex-1 bg-[#e0e3e7]" />
-        </div>
+        {error && (
+          <p className="mb-5 rounded-md bg-red-50 px-3 py-3 text-sm text-red-700">
+            {error}
+          </p>
+        )}
 
         <button
           type="button"
           onClick={handleGoogleLogin}
           disabled={busy}
-          className="flex h-11 w-full items-center justify-center gap-3 rounded-full border border-[#dadce0] text-sm font-medium text-[#3c4043] hover:bg-[#f8fafd] disabled:opacity-60"
+          className="flex h-12 w-full items-center justify-center gap-3 rounded-full border border-[#dadce0] text-sm font-medium text-[#3c4043] transition-colors hover:bg-[#f8fafd] disabled:cursor-not-allowed disabled:opacity-60"
         >
-          <span className="font-bold text-[#4285f4]">G</span>
-          Continue with Google
+          {busy ? (
+            <>
+              <LoaderCircle size={19} className="animate-spin" />
+              Connecting to Google...
+            </>
+          ) : (
+            <>
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 48 48"
+                aria-hidden="true"
+              >
+                <path
+                  fill="#EA4335"
+                  d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"
+                />
+                <path
+                  fill="#4285F4"
+                  d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.73 7.18l7.27 5.64c4.25-3.93 7.5-9.73 7.5-17.29Z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M10.54 28.59A14.5 14.5 0 0 1 9.5 24c0-1.59.27-3.12.75-4.59l-7.98-6.19A23.92 23.92 0 0 0 0 24c0 3.87.93 7.52 2.56 10.78l7.98-6.19Z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M24 48c6.47 0 11.9-2.13 15.86-5.81l-7.27-5.64c-2.02 1.35-4.61 2.15-8.59 2.15-6.26 0-11.57-4.22-13.46-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"
+                />
+              </svg>
+
+              Continue with Google
+            </>
+          )}
         </button>
 
-        <p className="mt-8 text-center text-sm text-[#5f6368]">
-          Don&apos;t have an account?{" "}
-          <Link
-            href="/signup"
-            className="font-medium text-[#0b57d0] hover:underline"
-          >
-            Create account
-          </Link>
+        <p className="mt-7 text-center text-xs leading-5 text-[#80868b]">
+          Your Google password is verified securely by Google.
+          Gmail access is granted only after you approve the requested permissions.
         </p>
       </div>
     </main>

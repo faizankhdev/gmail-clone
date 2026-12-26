@@ -1,4 +1,3 @@
-
 import { getApp, getApps, initializeApp } from "firebase/app";
 
 import {
@@ -52,15 +51,9 @@ export const db = getFirestore(app);
 
 export const googleProvider = new GoogleAuthProvider();
 
-googleProvider.addScope(
-  "https://www.googleapis.com/auth/gmail.modify"
-);
-
-googleProvider.addScope(
-  "https://www.googleapis.com/auth/gmail.send"
-);
+googleProvider.addScope("https://www.googleapis.com/auth/gmail.modify");
+googleProvider.addScope("https://www.googleapis.com/auth/gmail.send");
 
 googleProvider.setCustomParameters({
-  prompt: "consent",
-  access_type: "offline",
+  prompt: "select_account consent",
 });

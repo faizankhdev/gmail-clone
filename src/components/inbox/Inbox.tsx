@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useMemo, useState, useCallback } from "react";
@@ -54,6 +53,7 @@ interface InboxProps {
 }
 
 type ExtendedEmail = Email & {
+  gmailId?: string;
   recipient?: string;
   recipientEmail?: string;
   cc?: string;
@@ -72,6 +72,17 @@ type DateFilter =
   | "Today"
   | "This week"
   | "This month";
+
+type GmailAction =
+  | "archive"
+  | "trash"
+  | "spam"
+  | "read"
+  | "unread"
+  | "star"
+  | "unstar"
+  | "important"
+  | "unimportant";
 
 const languages = [
   "English (US)",
@@ -142,14 +153,15 @@ function mapGmailMessage(message: any): ExtendedEmail {
 
   let folder: Email["folder"] = "archive";
 
-  if (labels.includes("INBOX")) folder = "inbox";
-  else if (labels.includes("SENT")) folder = "sent";
+  if (labels.includes("SENT")) folder = "sent";
   else if (labels.includes("DRAFT")) folder = "draft";
   else if (labels.includes("SPAM")) folder = "spam";
   else if (labels.includes("TRASH")) folder = "trash";
+  else if (labels.includes("INBOX")) folder = "inbox";
 
   return {
     id: getNumericId(message.id),
+    gmailId: message.id,
     sender: senderName,
     email: senderEmail,
     recipient: recipientName,
@@ -180,28 +192,95 @@ function getGmailFolderOptions(
   switch (activeItem) {
     case "Inbox":
       return { labelIds: ["INBOX"] };
+
     case "Sent":
       return { labelIds: ["SENT"] };
+
     case "Drafts":
       return { labelIds: ["DRAFT"] };
+
     case "Spam":
       return { labelIds: ["SPAM"] };
+
     case "Trash":
       return { labelIds: ["TRASH"] };
+
     case "Starred":
       return { labelIds: ["STARRED"] };
+
     case "Important":
       return { labelIds: ["IMPORTANT"] };
+
     case "Archive":
       return {
         query:
           "-in:inbox -in:sent -in:drafts -in:spam -in:trash",
       };
+
     case "All Mail":
       return { query: "-in:spam -in:trash" };
+
     default:
       return {};
   }
+}
+
+/* GMAIL API REQUEST */
+
+async function gmailRequest(
+  accessToken: string,
+  endpoint: string,
+  body?: Record<string, unknown>
+) {
+  const response = await fetch(
+    `https://gmail.googleapis.com/gmail/v1/users/me/${endpoint}`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    }
+  );
+
+  if (!response.ok) {
+    let message = "Gmail request failed.";
+
+    try {
+      const data = await response.json();
+      message =
+        data.error?.message ?? message;
+    } catch {
+      // Keep default error message.
+    }
+
+    throw new Error(message);
+  }
+
+  if (response.status === 204) {
+    return null;
+  }
+
+  return response.json();
+}
+
+/* MODIFY GMAIL MESSAGE LABELS */
+
+async function modifyGmailLabels(
+  accessToken: string,
+  gmailId: string,
+  addLabelIds: string[] = [],
+  removeLabelIds: string[] = []
+) {
+  return gmailRequest(
+    accessToken,
+    `messages/${encodeURIComponent(gmailId)}/modify`,
+    {
+      addLabelIds,
+      removeLabelIds,
+    }
+  );
 }
 
 export default function Inbox({
@@ -344,10 +423,7 @@ export default function Inbox({
         loadInboxSettings
       );
 
-      window.removeEventListener(
-        "storage",
-        loadInboxSettings
-      );
+      window.removeEventListener("storage", loadInboxSettings);
     };
   }, []);
 
@@ -513,6 +589,167 @@ export default function Inbox({
     gmailRefreshKey,
   ]);
 
+  /* GMAIL ACTION HANDLER */
+
+  const performGmailAction = async (
+    id: number,
+    action: GmailAction
+  ) => {
+    const email = emailList.find(
+      (item) => item.id === id
+    );
+
+    if (!email) return;
+
+    if (
+      gmailMode &&
+      gmailAccessToken &&
+      email.gmailId
+    ) {
+      try {
+        switch (action) {
+          case "archive":
+            await modifyGmailLabels(
+              gmailAccessToken,
+              email.gmailId,
+              [],
+              ["INBOX"]
+            );
+            break;
+
+          case "trash":
+            await gmailRequest(
+              gmailAccessToken,
+              `messages/${encodeURIComponent(email.gmailId)}/trash`
+            );
+            break;
+
+          case "spam":
+            await modifyGmailLabels(
+              gmailAccessToken,
+              email.gmailId,
+              ["SPAM"],
+              ["INBOX"]
+            );
+            break;
+
+          case "read":
+            await modifyGmailLabels(
+              gmailAccessToken,
+              email.gmailId,
+              [],
+              ["UNREAD"]
+            );
+            break;
+
+          case "unread":
+            await modifyGmailLabels(
+              gmailAccessToken,
+              email.gmailId,
+              ["UNREAD"],
+              []
+            );
+            break;
+
+          case "star":
+            await modifyGmailLabels(
+              gmailAccessToken,
+              email.gmailId,
+              ["STARRED"],
+              []
+            );
+            break;
+
+          case "unstar":
+            await modifyGmailLabels(
+              gmailAccessToken,
+              email.gmailId,
+              [],
+              ["STARRED"]
+            );
+            break;
+
+          case "important":
+            await modifyGmailLabels(
+              gmailAccessToken,
+              email.gmailId,
+              ["IMPORTANT"],
+              []
+            );
+            break;
+
+          case "unimportant":
+            await modifyGmailLabels(
+              gmailAccessToken,
+              email.gmailId,
+              [],
+              ["IMPORTANT"]
+            );
+            break;
+        }
+
+        await fetchGmailEmails();
+        return;
+      } catch (error) {
+        console.error("Gmail action failed:", error);
+
+        setGmailError(
+          error instanceof Error
+            ? error.message
+            : "Unable to update Gmail message."
+        );
+
+        return;
+      }
+    }
+
+    /* LOCAL MODE FALLBACK */
+
+    switch (action) {
+      case "archive":
+        updateEmail(id, { folder: "archive" });
+        break;
+
+      case "trash":
+        updateEmail(id, { folder: "trash" });
+        break;
+
+      case "spam":
+        updateEmail(id, { folder: "spam" });
+        break;
+
+      case "read":
+        updateEmail(id, { isRead: true });
+        break;
+
+      case "unread":
+        updateEmail(id, { isRead: false });
+        break;
+
+      case "star":
+        updateEmail(id, {
+          isStarred: true,
+          starType: "yellow-star",
+        });
+        break;
+
+      case "unstar":
+        updateEmail(id, {
+          isStarred: false,
+          starType: undefined,
+        });
+        break;
+
+      case "important":
+        updateEmail(id, { isImportant: true });
+        break;
+
+      case "unimportant":
+        updateEmail(id, { isImportant: false });
+        break;
+    }
+  };
+
   /* COMPOSE NAVIGATION */
 
   useEffect(() => {
@@ -618,6 +855,10 @@ export default function Inbox({
         ? threadMessages
         : [{ ...email, threadId }];
 
+    if (!email.isRead) {
+      void performGmailAction(email.id, "read");
+    }
+
     if (!email.threadId) {
       updateEmail(email.id, {
         isRead: true,
@@ -654,6 +895,11 @@ export default function Inbox({
     id: number,
     starType: string | null
   ) => {
+    void performGmailAction(
+      id,
+      starType ? "star" : "unstar"
+    );
+
     updateEmail(id, {
       isStarred: starType !== null,
       starType: starType ?? undefined,
@@ -667,6 +913,11 @@ export default function Inbox({
 
     if (!email) return;
 
+    void performGmailAction(
+      id,
+      email.isImportant ? "unimportant" : "important"
+    );
+
     updateEmail(id, {
       isImportant: !email.isImportant,
     });
@@ -675,7 +926,11 @@ export default function Inbox({
   /* ARCHIVE / DELETE / SPAM */
 
   const handleArchive = (id: number) => {
-    updateEmail(id, { folder: "archive" });
+    void performGmailAction(id, "archive");
+
+    if (!gmailMode) {
+      updateEmail(id, { folder: "archive" });
+    }
 
     setSelectedEmails((prev) =>
       prev.filter((item) => item !== id)
@@ -683,7 +938,11 @@ export default function Inbox({
   };
 
   const handleDelete = (id: number) => {
-    updateEmail(id, { folder: "trash" });
+    void performGmailAction(id, "trash");
+
+    if (!gmailMode) {
+      updateEmail(id, { folder: "trash" });
+    }
 
     setSelectedEmails((prev) =>
       prev.filter((item) => item !== id)
@@ -691,7 +950,11 @@ export default function Inbox({
   };
 
   const handleSpam = (id: number) => {
-    updateEmail(id, { folder: "spam" });
+    void performGmailAction(id, "spam");
+
+    if (!gmailMode) {
+      updateEmail(id, { folder: "spam" });
+    }
 
     setSelectedEmails((prev) =>
       prev.filter((item) => item !== id)
@@ -705,8 +968,15 @@ export default function Inbox({
 
     if (!email) return;
 
+    const nextRead = !email.isRead;
+
+    void performGmailAction(
+      id,
+      nextRead ? "read" : "unread"
+    );
+
     updateEmail(id, {
-      isRead: !email.isRead,
+      isRead: nextRead,
     });
   };
 
@@ -905,7 +1175,7 @@ export default function Inbox({
     resetCompose();
   };
 
-  /* SEND REAL EMAIL THROUGH GMAIL API */
+  /* SEND EMAIL THROUGH GMAIL */
 
   const sendEmail = async () => {
     if (sendingEmail) return;
@@ -925,109 +1195,70 @@ export default function Inbox({
       return;
     }
 
+    if (gmailMode && !gmailAccessToken) {
+      window.alert(
+        "Please reconnect your Gmail account before sending."
+      );
+      return;
+    }
+
     setSendingEmail(true);
-    setGmailError("");
 
     try {
-      const accessToken = gmailAccessToken;
-
-      if (!accessToken) {
-        throw new Error(
-          "Gmail is not connected. Please connect Gmail once from Settings."
-        );
-      }
-
-      const existingDraft = editingDraftId
-        ? emailList.find(
-            (item) => item.id === editingDraftId
-          )
-        : undefined;
-
-      const existingDraftThreadId =
-        existingDraft?.threadId;
-
-      const attachments = composeAttachments.map(
-        (attachment) => ({
-          name: attachment.name,
-          type:
-            attachment.type ||
-            "application/octet-stream",
-          dataUrl: attachment.dataUrl,
-        })
-      );
-
-      const gmailResponse = await sendGmailMessage(
-        accessToken,
-        {
+      if (gmailAccessToken && gmailMode) {
+        await sendGmailMessage(gmailAccessToken, {
           to: recipientEmail,
           cc: composeCc.trim(),
           bcc: composeBcc.trim(),
-          subject: composeSubject.trim(),
+          subject: composeSubject.trim() || "(no subject)",
           message: composeMessage,
-          attachments,
-          threadId:
-            composeThreadId ??
-            existingDraftThreadId ??
-            undefined,
-        }
-      );
+          attachments: composeAttachments as any,
+          threadId: composeThreadId ?? undefined,
+        });
 
-      if (!gmailResponse?.id) {
-        throw new Error(
-          "Gmail did not confirm that the email was sent."
-        );
+        resetCompose("Sent");
+        setGmailRefreshKey((value) => value + 1);
+        return;
       }
 
+      /* LOCAL FALLBACK */
+
       const sent: ExtendedEmail = {
-        id: getNumericId(gmailResponse.id),
+        id: editingDraftId ?? makeEmailId(),
         sender: "Me",
         email: "me@gmail.com",
-        recipient:
-          recipientEmail.split("@")[0] ?? "",
+        recipient: recipientEmail.split("@")[0] ?? "",
         recipientEmail,
         cc: composeCc.trim(),
         bcc: composeBcc.trim(),
-        subject: composeSubject.trim(),
+        subject: composeSubject.trim() || "(no subject)",
         preview: composeMessage,
         body: composeMessage,
         attachments: composeAttachments,
         hasAttachment: composeAttachments.length > 0,
-        threadId: gmailResponse.threadId,
+        threadId: composeThreadId ?? undefined,
         date: new Date().toISOString(),
         isRead: true,
         isStarred: false,
         folder: "sent",
       };
 
-      setEmailList((prev) => {
-        const withoutDraft = prev.filter(
+      setEmailList((prev) => [
+        sent,
+        ...prev.filter(
           (item) => item.id !== editingDraftId
-        );
-
-        return [
-          sent,
-          ...withoutDraft.filter(
-            (item) => item.id !== sent.id
-          ),
-        ];
-      });
-
-      window.alert("Email sent successfully!");
+        ),
+      ]);
 
       resetCompose("Sent");
-
-      setGmailRefreshKey((value) => value + 1);
     } catch (error) {
       console.error("Email sending error:", error);
 
-      const message =
+      window.alert(
         error instanceof Error
           ? error.message
-          : "Unable to send email.";
-
-      setGmailError(message);
-
-      window.alert(`Email was not sent: ${message}`);
+          : "Unable to send email."
+      );
     } finally {
       setSendingEmail(false);
     }
@@ -1146,34 +1377,47 @@ export default function Inbox({
     switch (activeItem) {
       case "Inbox":
         return email.folder === "inbox";
+
       case "Sent":
         return email.folder === "sent";
+
       case "Drafts":
         return email.folder === "draft";
+
       case "Scheduled":
         return email.folder === "scheduled";
+
       case "Spam":
         return email.folder === "spam";
+
       case "Archive":
         return email.folder === "archive";
+
       case "Trash":
         return email.folder === "trash";
+
       case "Snoozed":
         return email.folder === "snoozed";
+
       case "Purchases":
         return email.folder === "purchase";
+
       case "Starred":
         return email.isStarred;
+
       case "Important":
         return email.isImportant === true;
+
       case "All Mail":
         return (
           email.folder !== "trash" &&
           email.folder !== "spam"
         );
+
       case "Manage labels":
       case "Manage subscriptions":
         return false;
+
       default:
         return email.labels?.includes(activeItem) ?? false;
     }
@@ -1433,7 +1677,7 @@ export default function Inbox({
 
   /* BULK ACTIONS */
 
-  const handleBulkAction = (
+  const handleBulkAction = async (
     action:
       | "archive"
       | "trash"
@@ -1441,23 +1685,65 @@ export default function Inbox({
       | "unread"
       | "spam"
   ) => {
+    const ids = [...selectedEmails];
+
+    if (!ids.length) return;
+
+    if (gmailMode && gmailAccessToken) {
+      const gmailEmails = ids
+        .map((id) =>
+          emailList.find((email) => email.id === id)
+        )
+        .filter(
+          (email): email is ExtendedEmail =>
+            Boolean(email?.gmailId)
+        );
+
+      try {
+        await Promise.all(
+          gmailEmails.map((email) =>
+            performGmailAction(email.id, action)
+          )
+        );
+
+        setSelectedEmails([]);
+        await fetchGmailEmails();
+        return;
+      } catch (error) {
+        console.error("Bulk Gmail action failed:", error);
+
+        setGmailError(
+          error instanceof Error
+            ? error.message
+            : "Unable to update selected messages."
+        );
+
+        return;
+      }
+    }
+
     setEmailList((prev) =>
       prev.map((email) => {
-        if (!selectedEmails.includes(email.id)) {
+        if (!ids.includes(email.id)) {
           return email;
         }
 
         switch (action) {
           case "archive":
             return { ...email, folder: "archive" };
+
           case "trash":
             return { ...email, folder: "trash" };
+
           case "read":
             return { ...email, isRead: true };
+
           case "unread":
             return { ...email, isRead: false };
+
           case "spam":
             return { ...email, folder: "spam" };
+
           default:
             return email;
         }
@@ -1695,13 +1981,13 @@ export default function Inbox({
               (item) => item.id
             );
 
-            ids.forEach((messageId) =>
-              updateEmail(messageId, {
-                isRead: false,
-              })
-            );
+            ids.forEach((messageId) => {
+              void performGmailAction(messageId, "unread");
+              updateEmail(messageId, { isRead: false });
+            });
 
             if (!ids.length) {
+              void performGmailAction(id, "unread");
               updateEmail(id, { isRead: false });
             }
 
@@ -1735,7 +2021,7 @@ export default function Inbox({
   /* MAIN INBOX */
 
   return (
-    <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-x-hidden bg-white">
+    <div className="flex min-h-[calc(90dvh-30px)] min-w-0 w-full flex-1 flex-col overflow-x-hidden rounded-2xl border border-[#e5e7eb] bg-white">
       {gmailError && (
         <div className="flex w-full min-w-0 flex-wrap items-start justify-between gap-3 border-b border-[#f1c7c7] bg-[#fce8e6] px-3 py-3 sm:px-4">
           <div className="flex min-w-0 items-start gap-2 text-[13px] text-[#b3261e]">
@@ -1905,7 +2191,7 @@ export default function Inbox({
               <button
                 title="Archive"
                 onClick={() =>
-                  handleBulkAction("archive")
+                  void handleBulkAction("archive")
                 }
                 className="rounded-full p-2 text-[#5f6368] hover:bg-[#f1f3f4]"
               >
@@ -1915,7 +2201,7 @@ export default function Inbox({
               <button
                 title="Delete"
                 onClick={() =>
-                  handleBulkAction("trash")
+                  void handleBulkAction("trash")
                 }
                 className="rounded-full p-2 text-[#5f6368] hover:bg-[#f1f3f4]"
               >
@@ -1925,7 +2211,7 @@ export default function Inbox({
               <button
                 title="Mark as read"
                 onClick={() =>
-                  handleBulkAction("read")
+                  void handleBulkAction("read")
                 }
                 className="hidden rounded-full p-2 text-[#5f6368] hover:bg-[#f1f3f4] sm:block"
               >
@@ -1935,7 +2221,7 @@ export default function Inbox({
               <button
                 title="Mark as unread"
                 onClick={() =>
-                  handleBulkAction("unread")
+                  void handleBulkAction("unread")
                 }
                 className="hidden rounded-full p-2 text-[#5f6368] hover:bg-[#f1f3f4] sm:block"
               >
@@ -1945,7 +2231,7 @@ export default function Inbox({
               <button
                 title="Report spam"
                 onClick={() =>
-                  handleBulkAction("spam")
+                  void handleBulkAction("spam")
                 }
                 className="hidden rounded-full p-2 text-[#5f6368] hover:bg-[#f1f3f4] sm:block"
               >
@@ -1995,19 +2281,38 @@ export default function Inbox({
                 {showMoreMenu && (
                   <div className="absolute left-0 top-10 z-30 w-48 rounded-md border border-[#dadce0] bg-white py-1 shadow-lg">
                     <button
-                      onClick={() => {
-                        setEmailList((prev) =>
-                          prev.map((email) =>
-                            filteredEmails.some(
-                              (item) => item.id === email.id
+                      onClick={async () => {
+                        const unreadEmails =
+                          filteredEmails.filter(
+                            (email) => !email.isRead
+                          );
+
+                        if (gmailMode) {
+                          await Promise.all(
+                            unreadEmails.map((email) =>
+                              performGmailAction(
+                                email.id,
+                                "read"
+                              )
                             )
-                              ? {
-                                  ...email,
-                                  isRead: true,
-                                }
-                              : email
-                          )
-                        );
+                          );
+
+                          await fetchGmailEmails();
+                        } else {
+                          setEmailList((prev) =>
+                            prev.map((email) =>
+                              filteredEmails.some(
+                                (item) =>
+                                  item.id === email.id
+                              )
+                                ? {
+                                    ...email,
+                                    isRead: true,
+                                  }
+                                : email
+                            )
+                          );
+                        }
 
                         setShowMoreMenu(false);
                       }}
