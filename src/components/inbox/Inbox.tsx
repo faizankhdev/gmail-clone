@@ -18,6 +18,7 @@ import {
   Keyboard,
   LoaderCircle,
   AlertCircle,
+  Download,
 } from "lucide-react";
 
 import {
@@ -281,6 +282,41 @@ async function modifyGmailLabels(
       removeLabelIds,
     }
   );
+}
+
+function downloadDummyEmailData(emailList: ExtendedEmail[]) {
+  const dummyEmails = emailList.map((email, index) => ({
+    id: index + 1,
+    sender: `Example Sender ${index + 1}`,
+    email: `sender${index + 1}@example.com`,
+    recipient: "Example Recipient",
+    recipientEmail: "recipient@example.com",
+    cc: "",
+    bcc: "",
+    subject: `Example email subject ${index + 1}`,
+    preview: "This is a dummy email preview.",
+    body: "This is sample email content. No personal or account information is included.",
+    attachments: [],
+    hasAttachment: false,
+    date: "2026-01-01T10:00:00.000Z",
+    isRead: email.isRead,
+    isStarred: email.isStarred,
+    isImportant: email.isImportant ?? false,
+    folder: email.folder,
+  }));
+
+  const blob = new Blob([JSON.stringify(dummyEmails, null, 2)], {
+    type: "application/json",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+
+  link.href = url;
+  link.download = "gmail-clone-dummy-data.json";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 export default function Inbox({
@@ -2329,6 +2365,17 @@ export default function Inbox({
                       className="w-full px-4 py-2 text-left text-[13px] hover:bg-[#f1f3f4]"
                     >
                       Clear selection
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        downloadDummyEmailData(emailList);
+                        setShowMoreMenu(false);
+                      }}
+                      className="flex w-full items-center gap-2 px-4 py-2 text-left text-[13px] hover:bg-[#f1f3f4]"
+                    >
+                      <Download size={15} />
+                      Download dummy JSON
                     </button>
                   </div>
                 )}
