@@ -40,6 +40,8 @@ import EmailItem from "./EmailItem";
 import EmailThreadView from "./EmailThreadView";
 import ComposeEmail from "./ComposeEmail";
 
+const EMAILS_STORAGE_VERSION = "2";
+
 interface InboxProps {
   activeItem: string;
   onNavigate: (label: string) => void;
@@ -467,15 +469,25 @@ export default function Inbox({
 
   useEffect(() => {
     try {
-      const saved =
-        window.localStorage.getItem("gmail-emails");
+      const savedVersion = window.localStorage.getItem(
+        "gmail-emails-seed-version"
+      );
 
-      if (saved) {
-        const parsed = JSON.parse(saved);
+      if (savedVersion === EMAILS_STORAGE_VERSION) {
+        const saved = window.localStorage.getItem("gmail-emails");
 
-        if (Array.isArray(parsed)) {
-          setEmailList(parsed as ExtendedEmail[]);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+
+          if (Array.isArray(parsed)) {
+            setEmailList(parsed as ExtendedEmail[]);
+          }
         }
+      } else {
+        window.localStorage.setItem(
+          "gmail-emails-seed-version",
+          EMAILS_STORAGE_VERSION
+        );
       }
     } catch (error) {
       console.error("Unable to load saved emails:", error);
