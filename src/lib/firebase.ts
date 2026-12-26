@@ -26,7 +26,7 @@ if (
   !firebaseConfig.appId
 ) {
   throw new Error(
-    "Firebase configuration is incomplete. Check your .env.local file."
+    "Firebase configuration is incomplete. Check your environment variables."
   );
 }
 
@@ -51,9 +51,11 @@ export const db = getFirestore(app);
 
 export const googleProvider = new GoogleAuthProvider();
 
-googleProvider.addScope("https://www.googleapis.com/auth/gmail.modify");
-googleProvider.addScope("https://www.googleapis.com/auth/gmail.send");
+// Gmail access permission
+googleProvider.addScope(
+  "https://www.googleapis.com/auth/gmail.modify"
+);
 
 googleProvider.setCustomParameters({
-  prompt: "select_account consent",
+  prompt: "consent select_account",
 });

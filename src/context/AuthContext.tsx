@@ -46,6 +46,10 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const TOKEN_KEY = "gmail-api-access-token";
 const TOKEN_USER_KEY = "gmail-api-token-user";
 const TOKEN_EXPIRY_KEY = "gmail-api-token-expiry";
+const TOKEN_SCOPE_KEY = "gmail-api-token-scope";
+
+const REQUIRED_GMAIL_SCOPE =
+  "https://www.googleapis.com/auth/gmail.modify";
 
 const TOKEN_LIFETIME = 55 * 60 * 1000;
 
@@ -55,6 +59,7 @@ function clearToken() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(TOKEN_USER_KEY);
   localStorage.removeItem(TOKEN_EXPIRY_KEY);
+  localStorage.removeItem(TOKEN_SCOPE_KEY);
 }
 
 function getStoredToken(uid: string): string | null {
@@ -64,12 +69,14 @@ function getStoredToken(uid: string): string | null {
     const savedUser = localStorage.getItem(TOKEN_USER_KEY);
     const savedToken = localStorage.getItem(TOKEN_KEY);
     const expiry = Number(localStorage.getItem(TOKEN_EXPIRY_KEY));
+    const savedScope = localStorage.getItem(TOKEN_SCOPE_KEY);
 
     if (
       savedUser !== uid ||
       !savedToken ||
       !expiry ||
-      Date.now() >= expiry
+      Date.now() >= expiry ||
+      savedScope !== REQUIRED_GMAIL_SCOPE
     ) {
       clearToken();
       return null;
@@ -88,10 +95,13 @@ function saveToken(token: string, uid: string) {
   try {
     localStorage.setItem(TOKEN_KEY, token);
     localStorage.setItem(TOKEN_USER_KEY, uid);
+
     localStorage.setItem(
       TOKEN_EXPIRY_KEY,
       String(Date.now() + TOKEN_LIFETIME)
     );
+
+    localStorage.setItem(TOKEN_SCOPE_KEY, REQUIRED_GMAIL_SCOPE);
   } catch (error) {
     console.error("Unable to save Gmail token:", error);
 
@@ -107,19 +117,41 @@ function hasGoogleProvider(user: User): boolean {
   );
 }
 
-function getGoogleCredential(result: UserCredential) {
-  return GoogleAuthProvider.credentialFromResult(result);
+async function verifyGmailScope(accessToken: string): Promise<void> {
+  const response = await fetch(
+    `https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(
+      accessToken
+    )}`
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      "Google could not verify your access token. Please reconnect Gmail."
+    );
+  }
+
+  const grantedScopes = String(data.scope || "").split(/\s+/);
+
+  if (!grantedScopes.includes(REQUIRED_GMAIL_SCOPE)) {
+    throw new Error(
+      "Google did not grant Gmail permission. Please allow Gmail access in the Google consent window and try again."
+    );
+  }
 }
 
 async function getGmailTokenFromResult(
   result: UserCredential
 ): Promise<string> {
-  const credential = getGoogleCredential(result);
+  const credential =
+    GoogleAuthProvider.credentialFromResult(result);
+
   const accessToken = credential?.accessToken;
 
   if (!accessToken) {
     throw new Error(
-      "Google did not return a Gmail access token. Please allow Gmail permissions and try again."
+      "Google did not return an access token. Please try connecting Gmail again."
     );
   }
 
@@ -139,6 +171,9 @@ async function getGmailTokenFromResult(
       "The Google email does not match this account."
     );
   }
+
+  // Verify Gmail permission before saving the token.
+  await verifyGmailScope(accessToken);
 
   saveToken(accessToken, result.user.uid);
 
@@ -160,6 +195,7 @@ export function AuthProvider({
 }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+
   const [gmailAccessToken, setGmailAccessToken] =
     useState<string | null>(null);
 
@@ -170,7 +206,9 @@ export function AuthProvider({
         setUser(currentUser);
 
         if (currentUser) {
-          setGmailAccessToken(getStoredToken(currentUser.uid));
+          setGmailAccessToken(
+            getStoredToken(currentUser.uid)
+          );
         } else {
           setGmailAccessToken(null);
           clearToken();
@@ -180,6 +218,7 @@ export function AuthProvider({
       },
       (error) => {
         console.error("Authentication state error:", error);
+
         setUser(null);
         setGmailAccessToken(null);
         setLoading(false);
@@ -194,7 +233,8 @@ export function AuthProvider({
       if (
         event.key !== TOKEN_KEY &&
         event.key !== TOKEN_USER_KEY &&
-        event.key !== TOKEN_EXPIRY_KEY
+        event.key !== TOKEN_EXPIRY_KEY &&
+        event.key !== TOKEN_SCOPE_KEY
       ) {
         return;
       }
@@ -202,7 +242,9 @@ export function AuthProvider({
       const currentUser = auth.currentUser;
 
       setGmailAccessToken(
-        currentUser ? getStoredToken(currentUser.uid) : null
+        currentUser
+          ? getStoredToken(currentUser.uid)
+          : null
       );
     };
 
@@ -251,6 +293,7 @@ export function AuthProvider({
 
       if (!currentUser.emailVerified) {
         await signOut(auth);
+
         setUser(null);
         setGmailAccessToken(null);
 
@@ -277,9 +320,13 @@ export function AuthProvider({
   );
 
   const googleLogin = useCallback(async () => {
-    const result = await signInWithPopup(auth, googleProvider);
+    const result = await signInWithPopup(
+      auth,
+      googleProvider
+    );
 
-    const accessToken = await getGmailTokenFromResult(result);
+    const accessToken =
+      await getGmailTokenFromResult(result);
 
     setUser(result.user);
     setGmailAccessToken(accessToken);
@@ -289,10 +336,13 @@ export function AuthProvider({
     const currentUser = auth.currentUser;
 
     if (!currentUser) {
-      throw new Error("Please log in before connecting Gmail.");
+      throw new Error(
+        "Please log in before connecting Gmail."
+      );
     }
 
-    const accessToken = await requestGmailAccess(currentUser);
+    const accessToken =
+      await requestGmailAccess(currentUser);
 
     setUser(auth.currentUser);
     setGmailAccessToken(accessToken);
@@ -302,6 +352,7 @@ export function AuthProvider({
 
   const logout = useCallback(async () => {
     clearToken();
+
     setGmailAccessToken(null);
     setUser(null);
 
@@ -351,7 +402,9 @@ export function AuthProvider({
     setUser(refreshedUser);
 
     setGmailAccessToken(
-      refreshedUser ? getStoredToken(refreshedUser.uid) : null
+      refreshedUser
+        ? getStoredToken(refreshedUser.uid)
+        : null
     );
   }, []);
 
@@ -380,7 +433,9 @@ export function useAuth() {
   const context = useContext(AuthContext);
 
   if (!context) {
-    throw new Error("useAuth must be used inside AuthProvider.");
+    throw new Error(
+      "useAuth must be used inside AuthProvider."
+    );
   }
 
   return context;
